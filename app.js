@@ -1,0 +1,1099 @@
+/* Copilote de rallye — VMRS régularité.
+ *
+ * Trois principes tiennent tout le fichier.
+ *
+ * **Rien ne sort du téléphone.** Aucune requête réseau, aucune clé, aucun
+ * compte. Sur une ES il n'y a pas de réseau, et un outil qui en attend un
+ * est un outil qui tombe au pire moment.
+ *
+ * **Tout survit à un crash.** Safari tue volontiers un onglet quand la
+ * mémoire manque. L'état est donc écrit dans localStorage, et le chrono
+ * d'une ES en cours est reconstruit depuis son horodatage de départ — pas
+ * depuis un compteur en mémoire, qui serait perdu.
+ *
+ * **Un écran, une information.** Le copilote lit en diagonale, secoué. Le
+ * chiffre qui décide est énorme et coloré ; le reste est secondaire.
+ */
+(function () {
+  "use strict";
+
+  var C = Calculs, D = Donnees;
+  var CLE = "copilote-lebel-v1";
+
+  /* ==================================================== persistance */
+
+  function etatNeuf() {
+    return {
+      version: 1,
+      departs: {},          // id CH -> secondes depuis minuit
+      pointes: {},          // id CH -> secondes depuis minuit
+      impartis: {},         // id CH -> secondes (surcharge du roadbook)
+      avanceAutorisee: {},  // id CH -> true
+      es: {},               // id ES -> {distance, moyenne, segments:[]}
+      moyenneDefaut: 50,
+      coefficient: 1,
+      reperesPerso: [],     // {id, es, km, texte}
+      reperesMasques: {},   // id -> true
+      historique: [],       // {es, nom, le, distance, temps, ecart}
+      compteurM: 0,         // mètres cumulés depuis l'installation
+      tripTotalOrigine: 0,
+      tripPartielOrigine: 0,
+      course: null,         // {es, debutMs, origineM, recalageM, annonces}
+      volume: 0.7,
+      esChoisie: "ES1",
+      esReperes: "ES2"
+    };
+  }
+
+  var etat = charger();
+
+  function charger() {
+    try {
+      var brut = localStorage.getItem(CLE);
+      if (!brut) return etatNeuf();
+      var lu = JSON.parse(brut);
+      // Fusion avec le neuf : une version plus ancienne n'a pas tous les
+      // champs, et un `undefined` qui se propage casse un affichage bien
+      // plus loin, là où on ne le cherchera pas.
+      var base = etatNeuf();
+      for (var k in lu) if (Object.prototype.hasOwnProperty.call(base, k)) base[k] = lu[k];
+      return base;
+    } catch (e) {
+      return etatNeuf();
+    }
+  }
+
+  var sauvegardeEnAttente = null, derniereEcriture = 0;
+  var INTERVALLE_MAX = 3000;
+
+  function ecrireEtat() {
+    sauvegardeEnAttente = null;
+    derniereEcriture = Date.now();
+    try { localStorage.setItem(CLE, JSON.stringify(etat)); }
+    catch (e) { voyant("v-gps", "grave", "Stockage plein"); }
+  }
+
+  /**
+   * Enregistre l'état. Au plus une écriture toutes les trois secondes, mais
+   * JAMAIS plus de trois secondes sans écriture tant qu'il y a du nouveau.
+   *
+   * La première version repoussait l'écriture à chaque appel. Le GPS
+   * appelant une fois par seconde, le délai se réarmait sans cesse et rien
+   * n'était jamais écrit tant que la voiture roulait : au premier plantage,
+   * toute l'ES était perdue. C'est l'inverse de ce qu'on cherchait.
+   *
+   * Un geste de l'utilisateur — top départ, pointage, arrivée — s'écrit
+   * immédiatement : c'est précisément ce qu'on ne veut pas perdre.
+   */
+  function sauver(immediat) {
+    if (immediat) {
+      if (sauvegardeEnAttente) clearTimeout(sauvegardeEnAttente);
+      ecrireEtat();
+      return;
+    }
+    if (sauvegardeEnAttente) return;          // une écriture est déjà promise
+    var depuis = Date.now() - derniereEcriture;
+    if (depuis >= INTERVALLE_MAX) ecrireEtat();
+    else sauvegardeEnAttente = setTimeout(ecrireEtat, INTERVALLE_MAX - depuis);
+  }
+  window.addEventListener("pagehide", function () { sauver(true); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") sauver(true);
+  });
+
+  /* ========================================================= outils */
+
+  function $(id) { return document.getElementById(id); }
+  function vider(e) { while (e.firstChild) e.removeChild(e.firstChild); }
+  function nb(valeur, decimales) {
+    return (+valeur || 0).toFixed(decimales === undefined ? 2 : decimales)
+      .replace(".", ",");
+  }
+  function secondesDuJour(d) {
+    d = d || new Date();
+    return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+  }
+  function voyant(id, classe, texte) {
+    var e = $(id); if (!e) return;
+    e.className = "voyant" + (classe ? " " + classe : "");
+    if (texte !== undefined) e.textContent = texte;
+  }
+
+  function chDe(id) {
+    for (var i = 0; i < D.CH.length; i++) if (D.CH[i].id === id) return D.CH[i];
+    return null;
+  }
+  function esDe(id) {
+    for (var i = 0; i < D.ES.length; i++) if (D.ES[i].id === id) return D.ES[i];
+    return null;
+  }
+  function reglagesEs(id) {
+    if (!etat.es[id]) {
+      var ref = esDe(id);
+      etat.es[id] = {distance: ref ? ref.distance : 0, moyenne: null, segments: []};
+    }
+    return etat.es[id];
+  }
+  function segmentsEs(id) {
+    var r = reglagesEs(id);
+    var base = r.moyenne || etat.moyenneDefaut;
+    return {segments: r.segments || [], moyenne: base};
+  }
+  function impartiDe(ch) {
+    return etat.impartis[ch.id] !== undefined ? etat.impartis[ch.id] : ch.imparti;
+  }
+
+  /* ============================================================ son
+   *
+   * iOS n'autorise le son qu'après un geste de l'utilisateur. On débloque au
+   * premier contact, une fois, sinon le premier danger annoncé serait
+   * silencieux — c'est-à-dire exactement celui qui compte.
+   */
+
+  var audio = null, audioPret = false;
+  function debloquerAudio() {
+    if (audioPret) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audio = audio || new Ctx();
+      if (audio.state === "suspended") audio.resume();
+      var o = audio.createOscillator(), g = audio.createGain();
+      g.gain.value = 0.0001; o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + 0.01);
+      audioPret = true;
+    } catch (e) { /* pas de son : l'app reste utilisable */ }
+  }
+  document.addEventListener("touchstart", debloquerAudio, {once: false});
+  document.addEventListener("click", debloquerAudio, {once: false});
+
+  function bip(frequence, duree, force) {
+    if (!audio || !etat.volume) return;
+    try {
+      if (audio.state === "suspended") audio.resume();
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = "square"; o.frequency.value = frequence || 880;
+      var v = etat.volume * (force || 1);
+      var t = audio.currentTime;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(v, t + 0.012);
+      g.gain.setValueAtTime(v, t + (duree || 0.12) - 0.03);
+      g.gain.linearRampToValueAtTime(0, t + (duree || 0.12));
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + (duree || 0.12) + 0.02);
+    } catch (e) { /* idem */ }
+  }
+  function sequence(liste) {
+    liste.forEach(function (b, i) {
+      setTimeout(function () { bip(b[0], b[1]); }, i * (b[2] || 150));
+    });
+  }
+  function vibrer(motif) {
+    try { if (navigator.vibrate) navigator.vibrate(motif); } catch (e) {}
+  }
+
+  /* ===================================================== veille écran */
+
+  var verrou = null;
+  function demanderVeille() {
+    if (!("wakeLock" in navigator)) {
+      voyant("v-veille", "alerte", "Veille ✕");
+      return;
+    }
+    navigator.wakeLock.request("screen").then(function (v) {
+      verrou = v;
+      voyant("v-veille", "actif", "Veille");
+      v.addEventListener("release", function () {
+        verrou = null; voyant("v-veille", "", "Veille");
+      });
+    }).catch(function () { voyant("v-veille", "alerte", "Veille ✕"); });
+  }
+  document.addEventListener("visibilitychange", function () {
+    // iOS relâche le verrou dès que l'app passe en arrière-plan. Sans cette
+    // reprise, l'écran s'éteint au premier coup d'œil au roadbook.
+    if (document.visibilityState === "visible" && !verrou) demanderVeille();
+  });
+
+  /* ============================================================= GPS */
+
+  var dernierPoint = null, vitesseKmh = 0, precisionM = null, gpsActif = false;
+  var dernierRejet = "";
+
+  function demarrerGps() {
+    if (!navigator.geolocation) {
+      voyant("v-gps", "grave", "Pas de GPS");
+      $("gps-detail").textContent = "Ce navigateur ne donne pas la position.";
+      return;
+    }
+    navigator.geolocation.watchPosition(surPosition, surErreurGps, {
+      enableHighAccuracy: true, maximumAge: 0, timeout: 20000
+    });
+  }
+
+  function surPosition(pos) {
+    var c = pos.coords;
+    var point = {
+      lat: c.latitude, lon: c.longitude, t: pos.timestamp,
+      accuracy: c.accuracy === null ? 999 : c.accuracy,
+      vitesse: (c.speed === null || isNaN(c.speed)) ? null : c.speed
+    };
+    precisionM = point.accuracy;
+    gpsActif = true;
+
+    var pas = C.pasGps(dernierPoint, point);
+    if (pas.retenu) {
+      if (pas.metres > 0) {
+        etat.compteurM += pas.metres * (etat.coefficient || 1);
+        sauver();
+      }
+      dernierPoint = point;
+      dernierRejet = pas.raison === "à l'arrêt" ? "à l'arrêt" : "";
+    } else {
+      dernierRejet = pas.raison;
+      // Un point rejeté pour imprécision ne devient pas la référence : il
+      // ferait sauter la distance au point suivant.
+      if (pas.raison === "saut GPS") dernierPoint = point;
+    }
+
+    vitesseKmh = (point.vitesse !== null) ? Math.max(0, point.vitesse * 3.6)
+      : (pas.metres && dernierPoint ? vitesseKmh : 0);
+    if (point.vitesse === null && pas.metres > 0) {
+      vitesseKmh = pas.metres / Math.max(0.3, (point.t - (dernierPoint ? dernierPoint.t : point.t)) / 1000) * 3.6;
+    }
+    if (dernierRejet === "à l'arrêt") vitesseKmh = 0;
+  }
+
+  function surErreurGps(err) {
+    gpsActif = false;
+    var messages = {
+      1: "Position refusée. Réglages → Safari → Position → Autoriser, puis rechargez.",
+      2: "Position indisponible. Vérifiez que la localisation est active.",
+      3: "Le GPS ne répond pas."
+    };
+    voyant("v-gps", "grave", "GPS ✕");
+    $("gps-detail").textContent = messages[err.code] || "Erreur de position.";
+  }
+
+  function distanceEs() {
+    if (!etat.course) return 0;
+    return Math.max(0,
+      (etat.compteurM - etat.course.origineM + etat.course.recalageM) / 1000);
+  }
+  function tempsEs() {
+    if (!etat.course) return 0;
+    return Math.max(0, (Date.now() - etat.course.debutMs) / 1000);
+  }
+
+  /* ============================================ saisie en roulant
+   *
+   * Une boîte de dialogue native fige toute la page et place son bouton de
+   * validation là où le pouce n'arrive pas. En pleine spéciale, c'est
+   * inutilisable. Ce pavé la remplace partout où la saisie se fait en
+   * roulant ; les écrans de réglage, eux, se remplissent à l'arrêt et
+   * gardent les champs ordinaires.
+   */
+
+  var paveRetour = null, paveTampon = "", paveChoisi = null;
+
+  function ouvrirPave(options) {
+    paveRetour = options.surValider;
+    paveTampon = options.valeur === undefined ? "" : String(options.valeur);
+    paveChoisi = options.choixDefaut || null;
+    $("pave-titre").textContent = options.titre;
+    $("pave-unite").textContent = options.unite || "";
+    $("pave-aide").textContent = options.aide || "";
+    $("pave-aide").hidden = !options.aide;
+
+    var touches = $("pave-touches");
+    touches.hidden = !options.numerique;
+    var choix = $("pave-choix");
+    choix.hidden = !options.choix;
+    vider(choix);
+    if (options.choix) {
+      options.choix.forEach(function (texte) {
+        var b = document.createElement("button");
+        b.textContent = texte;
+        b.className = (texte === paveChoisi) ? "sel" : "";
+        b.addEventListener("click", function () {
+          paveChoisi = texte;
+          Array.prototype.forEach.call(choix.children, function (x) {
+            x.className = (x.textContent === texte) ? "sel" : "";
+          });
+          bip(880, 0.05);
+        });
+        choix.appendChild(b);
+      });
+    }
+    majPave();
+    $("pave").hidden = false;
+  }
+
+  function majPave() {
+    $("pave-valeur").textContent = paveTampon === "" ? "0" : paveTampon;
+  }
+
+  (function construireTouches() {
+    var touches = $("pave-touches");
+    // Une pièce d'interface manquante ne doit pas emporter le chrono avec
+    // elle. C'est arrivé : un service worker a servi un vieux index.html
+    // sans ce bloc, et toute l'application s'est arrêtée au démarrage.
+    if (!touches) return;
+    ["1","2","3","4","5","6","7","8","9",",","0","←"].forEach(function (t) {
+      var b = document.createElement("button");
+      b.textContent = t;
+      b.addEventListener("click", function () {
+        if (t === "←") paveTampon = paveTampon.slice(0, -1);
+        else if (t === ",") { if (paveTampon.indexOf(",") < 0)
+          paveTampon = (paveTampon || "0") + ","; }
+        else if (paveTampon.replace(/\D/g, "").length < 6) paveTampon += t;
+        bip(660, 0.04); majPave();
+      });
+      touches.appendChild(b);
+    });
+  })();
+
+  function fermerPave() { $("pave").hidden = true; paveRetour = null; }
+  $("pave-annuler").addEventListener("click", fermerPave);
+  $("pave-valider").addEventListener("click", function () {
+    var rappel = paveRetour;
+    fermerPave();
+    if (rappel) rappel(paveTampon, paveChoisi);
+  });
+
+  /* ======================================================== onglets */
+
+  var pageCourante = "horaire";
+  var titres = {horaire: "Horaire", es: "Régularité", trip: "Tripmaster",
+                reperes: "Repères", reglages: "Réglages"};
+
+  function allerA(page) {
+    pageCourante = page;
+    ["horaire", "es", "trip", "reperes", "reglages"].forEach(function (p) {
+      $("page-" + p).classList.toggle("visible", p === page);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".onglets button"),
+      function (b) { b.classList.toggle("actif", b.dataset.page === page); });
+    $("titre-page").textContent = titres[page];
+    if (page === "reperes") dessinerReperes();
+    if (page === "horaire") dessinerHoraire();
+    rendre();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".onglets button"),
+    function (b) { b.addEventListener("click", function () { allerA(b.dataset.page); }); });
+
+  /* ================================================ onglet 1 : horaire */
+
+  function chsDeLEtape(n) {
+    return D.CH.filter(function (c) { return c.etape === n; })
+      .map(function (c) { return {id: c.id, imparti: impartiDe(c), depart: c.depart}; });
+  }
+  function tousLesChs() {
+    return D.CH.map(function (c) {
+      return {id: c.id, imparti: impartiDe(c), depart: c.depart};
+    });
+  }
+  function horairesCalcules() {
+    return C.horaires(tousLesChs(), etat.pointes, etat.departs);
+  }
+
+  /** Le prochain CH non pointé. C'est lui qui commande tout l'écran. */
+  function prochainCh() {
+    var h = horairesCalcules();
+    for (var i = 0; i < h.length; i++) {
+      if (h[i].pointe === null && !D.CH[i].depart) return {ligne: h[i], ch: D.CH[i]};
+      if (h[i].pointe === null && D.CH[i].depart && h[i].ideale === null) {
+        return {ligne: h[i], ch: D.CH[i], departManquant: true};
+      }
+    }
+    return null;
+  }
+
+  function dessinerHoraire() {
+    var h = horairesCalcules(), parId = {};
+    h.forEach(function (l) { parId[l.id] = l; });
+
+    [1, 2].forEach(function (etape) {
+      var corps = $("table-ch-" + etape);
+      vider(corps);
+      D.CH.filter(function (c) { return c.etape === etape; }).forEach(function (ch) {
+        var l = parId[ch.id];
+        var tr = document.createElement("tr");
+        if (l.pointe !== null) tr.className = "fait";
+        var prochain = prochainCh();
+        if (prochain && prochain.ch.id === ch.id) tr.className = "suivant";
+
+        var c1 = document.createElement("td");
+        c1.innerHTML = "<strong>" + ch.id + "</strong><span class='min'>"
+          + ch.nom + "</span>";
+        var c2 = document.createElement("td");
+        c2.className = "n";
+        if (ch.depart) {
+          c2.innerHTML = l.ideale === null
+            ? "<span style='color:var(--ambre)'>à saisir</span>"
+            : "<strong>" + C.secondesVersHeure(l.ideale) + "</strong>"
+              + "<span class='min'>départ</span>";
+        } else {
+          c2.innerHTML = (l.ideale === null ? "—"
+            : "<strong>" + C.secondesVersHeure(l.ideale) + "</strong>")
+            + "<span class='min'>" + (l.estime ? "prévisionnel" : "ferme")
+            + " · +" + C.duree(impartiDe(ch)) + "</span>";
+        }
+        var c3 = document.createElement("td");
+        c3.className = "n";
+        if (l.pointe !== null) {
+          var dec = l.ideale === null ? null : l.pointe - l.ideale;
+          var couleur = dec === null ? "var(--doux)"
+            : (dec < 0 && !etat.avanceAutorisee[ch.id] ? "var(--rouge)"
+               : (Math.abs(dec) <= 59 ? "var(--vert)" : "var(--ambre)"));
+          c3.innerHTML = "<strong style='color:" + couleur + "'>"
+            + C.secondesVersHeure(l.pointe) + "</strong>"
+            + (dec === null ? "" : "<span class='min'>"
+               + (dec > 0 ? "+" : "") + C.duree(dec) + "</span>");
+        } else {
+          c3.innerHTML = "<span style='color:var(--faible)'>—</span>";
+        }
+        tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3);
+        tr.addEventListener("click", function () { modifierCh(ch); });
+        corps.appendChild(tr);
+      });
+    });
+
+    $("horaire-aucun-depart").hidden = etat.departs.CH0 !== undefined
+      && etat.departs.CH0 !== null;
+    $("avis-conflit").innerHTML = "<b>" + D.departConflit.ch
+      + " — heure à confirmer</b>" + D.departConflit.message;
+  }
+
+  function modifierCh(ch) {
+    var l = null, h = horairesCalcules();
+    h.forEach(function (x) { if (x.id === ch.id) l = x; });
+    var choix = prompt(
+      ch.id + " — " + ch.nom + "\n\n"
+      + "1 : pointer / corriger l'heure de pointage\n"
+      + "2 : modifier le temps imparti (actuellement "
+      + C.duree(impartiDe(ch)) + ")\n"
+      + "3 : " + (etat.avanceAutorisee[ch.id] ? "repasser l'avance en pénalisée"
+                                              : "autoriser l'avance")
+      + "\n4 : effacer le pointage\n\nNuméro :", "1");
+    if (!choix) return;
+    if (choix.trim() === "1") {
+      var defaut = l && l.pointe !== null ? C.secondesVersHeure(l.pointe, true)
+                                          : C.secondesVersHeure(secondesDuJour(), true);
+      var saisi = prompt("Heure de pointage (hh:mm ou hh:mm:ss) :", defaut);
+      if (saisi === null) return;
+      var s = C.heureVersSecondes(saisi);
+      if (s === null) { alert("Heure illisible : " + saisi); return; }
+      etat.pointes[ch.id] = s;
+    } else if (choix.trim() === "2") {
+      var t = prompt("Temps imparti depuis le CH précédent (h:mm) :",
+                     C.duree(impartiDe(ch)).replace(/^(\d+):(\d\d):\d\d$/, "$1:$2"));
+      if (t === null) return;
+      var sec = C.impartiVersSecondes(t);
+      if (!sec && t.trim() !== "0:00") { alert("Format attendu : h:mm, par exemple 0:27."); return; }
+      etat.impartis[ch.id] = sec;
+    } else if (choix.trim() === "3") {
+      if (etat.avanceAutorisee[ch.id]) delete etat.avanceAutorisee[ch.id];
+      else etat.avanceAutorisee[ch.id] = true;
+    } else if (choix.trim() === "4") {
+      delete etat.pointes[ch.id];
+    } else return;
+    sauver(true); dessinerHoraire(); rendre();
+  }
+
+  $("b-pointer").addEventListener("click", function () {
+    var p = prochainCh();
+    if (!p) { alert("Tous les contrôles sont pointés."); return; }
+    if (p.departManquant) { alert("Saisissez d'abord l'heure de départ de l'étape."); return; }
+    etat.pointes[p.ch.id] = secondesDuJour();
+    sauver(true); bip(1320, 0.1); vibrer(40);
+    dessinerHoraire(); rendre();
+  });
+  $("b-pointer-autre").addEventListener("click", function () {
+    var p = prochainCh();
+    if (!p || p.departManquant) return;
+    modifierCh(p.ch);
+  });
+  $("b-annuler-pointage").addEventListener("click", function () {
+    var h = horairesCalcules(), dernier = null;
+    h.forEach(function (l) { if (l.pointe !== null) dernier = l.id; });
+    if (!dernier) { alert("Aucun pointage à annuler."); return; }
+    if (!confirm("Annuler le pointage de " + dernier + " ?")) return;
+    delete etat.pointes[dernier];
+    sauver(true); dessinerHoraire(); rendre();
+  });
+
+  ["CH0", "CH6B"].forEach(function (id) {
+    var champ = $("depart-" + id);
+    if (etat.departs[id] !== undefined && etat.departs[id] !== null) {
+      champ.value = C.secondesVersHeure(etat.departs[id]);
+    }
+    champ.addEventListener("change", function () {
+      var s = C.heureVersSecondes(champ.value);
+      if (s === null) delete etat.departs[id]; else etat.departs[id] = s;
+      sauver(true); dessinerHoraire(); rendre();
+    });
+  });
+
+  function rendreProchain() {
+    var p = prochainCh();
+    if (!p) {
+      $("prochain-nom").textContent = "Tous les contrôles sont pointés";
+      $("prochain-ideale").textContent = "";
+      $("prochain-compte").textContent = "—";
+      $("prochain-etat").textContent = "";
+      $("b-pointer").disabled = true;
+      return;
+    }
+    $("b-pointer").disabled = !!p.departManquant;
+    $("prochain-nom").textContent = p.ch.id + " · " + p.ch.nom;
+
+    if (p.departManquant) {
+      $("prochain-ideale").textContent = "Heure de départ à saisir ci-dessous";
+      $("prochain-compte").textContent = "--:--";
+      $("prochain-etat").textContent = "";
+      return;
+    }
+    var ideale = p.ligne.ideale;
+    $("prochain-ideale").textContent = "Heure idéale " + C.secondesVersHeure(ideale)
+      + (p.ligne.estime ? " · prévisionnelle" : " · ferme");
+
+    var reste = ideale - secondesDuJour();
+    var el = $("prochain-compte");
+    el.textContent = C.duree(reste);
+    el.style.color = reste < 0 ? "var(--rouge)"
+      : (reste <= 60 ? "var(--ambre)" : "var(--encre)");
+
+    var avance = !etat.avanceAutorisee[p.ch.id];
+    $("prochain-etat").textContent = reste > 0
+      ? (avance ? "Pointer en avance est pénalisé" : "Avance autorisée sur ce CH")
+      : (reste > -60 ? "Dans la minute idéale" : "En retard");
+
+    // Les deux annonces que le règlement rend utiles : cinq minutes pour
+    // préparer, une minute pour se présenter.
+    gererAnnonceCh(p.ch.id, reste);
+  }
+
+  var annoncesCh = {};
+  function gererAnnonceCh(id, reste) {
+    annoncesCh[id] = annoncesCh[id] || {};
+    [[300, 2], [60, 3]].forEach(function (seuil) {
+      var s = seuil[0];
+      if (reste <= s && reste > s - 2 && !annoncesCh[id][s]) {
+        annoncesCh[id][s] = true;
+        var liste = [];
+        for (var i = 0; i < seuil[1]; i++) liste.push([1046, 0.11, 190]);
+        sequence(liste); vibrer([60, 80, 60]);
+      }
+    });
+  }
+
+  /* ============================================ onglet 2 : régularité */
+
+  function remplirChoixEs() {
+    [["choix-es", "esChoisie"], ["choix-es-reperes", "esReperes"]].forEach(function (p) {
+      var sel = $(p[0]); vider(sel);
+      D.ES.forEach(function (es) {
+        var o = document.createElement("option");
+        o.value = es.id;
+        o.textContent = es.id + " · " + es.nom + " — " + nb(reglagesEs(es.id).distance) + " km";
+        if (etat[p[1]] === es.id) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function () {
+        etat[p[1]] = sel.value; sauver(true);
+        if (p[1] === "esReperes") dessinerReperes(); else chargerMoyennes();
+        rendre();
+      });
+    });
+  }
+
+  $("b-top").addEventListener("click", function () {
+    var es = etat.esChoisie;
+    // Pas de confirmation : ce bouton est masqué dès qu'une ES tourne, et
+    // une boîte native figerait la page au pire moment si elle s'ouvrait.
+    debloquerAudio();
+    etat.course = {es: es, debutMs: Date.now(), origineM: etat.compteurM,
+                   recalageM: 0, annonces: {}};
+    sauver(true);
+    sequence([[660, 0.1, 140], [660, 0.1, 140], [1320, 0.3, 0]]);
+    vibrer([80, 60, 80, 60, 180]);
+    demanderVeille();
+    majBoutonsEs(); rendre();
+  });
+
+  $("b-arrivee").addEventListener("click", function () {
+    if (!etat.course) return;
+    var es = esDe(etat.course.es), r = segmentsEs(etat.course.es);
+    var d = distanceEs(), t = tempsEs();
+    etat.historique.unshift({
+      es: etat.course.es, nom: es ? es.nom : "",
+      le: new Date().toISOString(),
+      distance: d, temps: t,
+      ecart: C.ecart(d, t, r.segments, r.moyenne)
+    });
+    etat.historique = etat.historique.slice(0, 40);
+    etat.course = null;
+    sauver(true);
+    sequence([[880, 0.12, 150], [660, 0.25, 0]]);
+    majBoutonsEs(); dessinerHistorique(); rendre();
+  });
+
+  function majBoutonsEs() {
+    var enCours = !!etat.course;
+    $("b-top").hidden = enCours;
+    $("b-arrivee").hidden = !enCours;
+    ["b-moins10", "b-plus10", "b-recaler"].forEach(function (id) {
+      $(id).disabled = !enCours;
+    });
+  }
+
+  $("b-plus10").addEventListener("click", function () { recaler(10); });
+  $("b-moins10").addEventListener("click", function () { recaler(-10); });
+  function recaler(metres) {
+    if (!etat.course) return;
+    etat.course.recalageM += metres;
+    sauver(true); bip(760, 0.07); rendre();
+  }
+  $("b-recaler").addEventListener("click", function () {
+    if (!etat.course) return;
+    ouvrirPave({
+      titre: "Recaler — kilomètre réel du roadbook",
+      unite: "km", numerique: true, valeur: nb(distanceEs()),
+      aide: "Le compteur affiche " + nb(distanceEs()) + " km. Saisissez le "
+          + "kilométrage du repère que vous passez à l'instant.",
+      surValider: function (texte) {
+        var km = parseFloat(String(texte).replace(",", "."));
+        if (isNaN(km) || km < 0) return;
+        var brut = etat.compteurM - etat.course.origineM;
+        etat.course.recalageM = km * 1000 - brut;
+        sauver(true); bip(1046, 0.12); vibrer(50); rendre();
+      }
+    });
+  });
+
+  /* --- moyennes et segments --- */
+
+  $("b-moyennes").addEventListener("click", function () {
+    var bloc = $("bloc-moyennes");
+    bloc.hidden = !bloc.hidden;
+    if (!bloc.hidden) chargerMoyennes();
+  });
+  $("b-fermer-moyennes").addEventListener("click", function () {
+    $("bloc-moyennes").hidden = true;
+  });
+
+  function chargerMoyennes() {
+    var r = reglagesEs(etat.esChoisie);
+    $("es-moyenne-saisie").value = r.moyenne || etat.moyenneDefaut;
+    dessinerSegments();
+  }
+  $("es-moyenne-saisie").addEventListener("change", function () {
+    var v = parseFloat(String(this.value).replace(",", "."));
+    reglagesEs(etat.esChoisie).moyenne = (isNaN(v) || v <= 0) ? null : v;
+    sauver(true); rendre();
+  });
+
+  function dessinerSegments() {
+    var hote = $("liste-segments"), r = reglagesEs(etat.esChoisie);
+    vider(hote);
+    (r.segments || []).forEach(function (seg, i) {
+      var ligne = document.createElement("div");
+      ligne.className = "pile";
+      ligne.style.marginBottom = "8px";
+      ligne.innerHTML =
+        "<span style='flex:0 0 48px;color:var(--doux);font-size:13px'>au km</span>";
+      var km = document.createElement("input");
+      km.type = "number"; km.step = "0.01"; km.inputMode = "decimal";
+      km.value = seg.km; km.style.flex = "1";
+      var moy = document.createElement("input");
+      moy.type = "number"; moy.step = "0.1"; moy.inputMode = "decimal";
+      moy.value = seg.moyenne; moy.style.flex = "1";
+      var sup = document.createElement("button");
+      sup.className = "bouton creux petit"; sup.textContent = "✕";
+      sup.style.width = "52px"; sup.style.margin = "0"; sup.style.flex = "0 0 52px";
+      km.addEventListener("change", function () {
+        seg.km = parseFloat(String(km.value).replace(",", ".")) || 0;
+        sauver(true); rendre();
+      });
+      moy.addEventListener("change", function () {
+        seg.moyenne = parseFloat(String(moy.value).replace(",", ".")) || 1;
+        sauver(true); rendre();
+      });
+      sup.addEventListener("click", function () {
+        r.segments.splice(i, 1); sauver(true); dessinerSegments(); rendre();
+      });
+      ligne.appendChild(km);
+      var sep = document.createElement("span");
+      sep.style.cssText = "color:var(--doux);font-size:13px;flex:0 0 42px;text-align:center";
+      sep.textContent = "km/h";
+      ligne.appendChild(moy); ligne.appendChild(sep); ligne.appendChild(sup);
+      hote.appendChild(ligne);
+    });
+    if (!(r.segments || []).length) {
+      var vide = document.createElement("p");
+      vide.className = "note"; vide.style.margin = "0";
+      vide.textContent = "Aucun changement : la moyenne du départ vaut pour toute l'ES.";
+      hote.appendChild(vide);
+    }
+  }
+  $("b-ajout-segment").addEventListener("click", function () {
+    var r = reglagesEs(etat.esChoisie);
+    r.segments = r.segments || [];
+    r.segments.push({km: 0, moyenne: r.moyenne || etat.moyenneDefaut});
+    sauver(true); dessinerSegments();
+  });
+
+  function dessinerHistorique() {
+    var corps = $("table-historique");
+    vider(corps);
+    if (!etat.historique.length) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td style='color:var(--faible)'>Aucune ES terminée.</td>";
+      corps.appendChild(tr); return;
+    }
+    etat.historique.forEach(function (r, i) {
+      var tr = document.createElement("tr");
+      var e = Math.round(r.ecart);
+      var couleur = Math.abs(e) <= 1 ? "var(--vert)"
+        : (Math.abs(e) <= 3 ? "var(--ambre)" : "var(--rouge)");
+      tr.innerHTML =
+        "<td><strong>" + r.es + "</strong><span class='min'>"
+        + new Date(r.le).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"})
+        + " · " + nb(r.distance) + " km · " + C.duree(r.temps) + "</span></td>"
+        + "<td class='n'><strong style='color:" + couleur + "'>"
+        + (e > 0 ? "+" : "") + e + " s</strong></td>";
+      tr.addEventListener("click", function () {
+        if (confirm("Supprimer ce résultat ?")) {
+          etat.historique.splice(i, 1); sauver(true); dessinerHistorique();
+        }
+      });
+      corps.appendChild(tr);
+    });
+  }
+
+  function rendreEs() {
+    var r = segmentsEs(etat.course ? etat.course.es : etat.esChoisie);
+    var geant = $("geant-ecart");
+    $("es-moyenne").innerHTML = nb(C.moyenneAu(etat.course ? distanceEs() : 0,
+      r.segments, r.moyenne), 1) + "<small> km/h</small>";
+
+    if (!etat.course) {
+      geant.className = "geant neutre";
+      $("ecart-valeur").textContent = "—";
+      $("ecart-mot").textContent = "en attente du top";
+      $("es-reel").innerHTML = "0,00<small> km</small>";
+      $("es-theorique").innerHTML = "0,00<small> km</small>";
+      $("es-temps").textContent = "0:00";
+      $("es-vitesse").innerHTML = Math.round(vitesseKmh) + "<small> km/h</small>";
+      $("es-conseil").textContent = "—";
+      return;
+    }
+
+    var d = distanceEs(), t = tempsEs();
+    var ecart = C.ecart(d, t, r.segments, r.moyenne);
+    var arrondi = Math.round(ecart);
+    var abs = Math.abs(arrondi);
+
+    geant.className = "geant " + (abs <= 1 ? "vert" : (abs <= 3 ? "ambre" : "rouge"));
+    $("ecart-valeur").textContent = (arrondi > 0 ? "+" : (arrondi < 0 ? "−" : ""))
+      + abs + " s";
+    $("ecart-mot").textContent = arrondi === 0 ? "dans le temps"
+      : (arrondi > 0 ? "avance" : "retard");
+
+    $("es-reel").innerHTML = nb(d) + "<small> km</small>";
+    $("es-theorique").innerHTML =
+      nb(C.distanceTheorique(t, r.segments, r.moyenne)) + "<small> km</small>";
+    $("es-temps").textContent = C.duree(t);
+    $("es-vitesse").innerHTML = Math.round(vitesseKmh) + "<small> km/h</small>";
+    $("es-conseil").innerHTML =
+      nb(C.vitesseConseillee(d, t, r.segments, r.moyenne), 0) + "<small> km/h</small>";
+
+    surveillerReperes(d);
+  }
+
+  /* ============================================== onglet 3 : tripmaster */
+
+  $("b-raz-partiel").addEventListener("click", function () {
+    etat.tripPartielOrigine = etat.compteurM;
+    sauver(true); bip(1046, 0.1); vibrer(40); rendre();
+  });
+  $("b-raz-total").addEventListener("click", function () {
+    if (!confirm("Remettre le total à zéro ?")) return;
+    etat.tripTotalOrigine = etat.compteurM;
+    etat.tripPartielOrigine = etat.compteurM;
+    sauver(true); rendre();
+  });
+  $("b-etalonner").addEventListener("click", function () {
+    var officielle = parseFloat(String($("etal-officielle").value).replace(",", "."));
+    var mesure = (etat.compteurM - etat.tripPartielOrigine) / 1000;
+    if (isNaN(officielle) || officielle <= 0) {
+      $("etal-retour").textContent = "Saisissez la distance officielle du tronçon.";
+      return;
+    }
+    if (mesure < 0.2) {
+      $("etal-retour").textContent =
+        "Le partiel ne fait que " + nb(mesure) + " km. Étalonner sur moins de "
+        + "200 m amplifierait la moindre erreur : roulez au moins un kilomètre.";
+      return;
+    }
+    var facteur = officielle / mesure;
+    if (facteur < 0.8 || facteur > 1.25) {
+      if (!confirm("Le coefficient obtenu serait " + facteur.toFixed(4)
+          + ", ce qui est inhabituel. Le partiel correspond-il bien au tronçon "
+          + "mesuré ? Appliquer quand même ?")) return;
+    }
+    etat.coefficient = +(etat.coefficient * facteur).toFixed(5);
+    sauver(true);
+    $("etal-retour").textContent = "Coefficient " + nb(etat.coefficient, 4)
+      + " appliqué. Les distances déjà parcourues ne changent pas.";
+    $("r-coef").value = etat.coefficient;
+    rendre();
+  });
+
+  function rendreTrip() {
+    var total = (etat.compteurM - etat.tripTotalOrigine) / 1000;
+    var partiel = (etat.compteurM - etat.tripPartielOrigine) / 1000;
+    $("trip-partiel").textContent = nb(partiel);
+    $("trip-total").innerHTML = nb(total) + "<small> km</small>";
+    $("trip-vitesse").innerHTML = Math.round(vitesseKmh) + "<small> km/h</small>";
+    $("etal-mesure").innerHTML = nb(partiel) + "<small> km</small>";
+    $("etal-coef").textContent = nb(etat.coefficient, 4);
+    $("gps-detail").textContent = gpsActif
+      ? ("Précision " + (precisionM === null ? "?" : Math.round(precisionM)) + " m"
+         + (dernierRejet ? " · " + dernierRejet : " · points retenus")
+         + " · coefficient " + nb(etat.coefficient, 4))
+      : "En attente du premier point…";
+  }
+
+  /* ================================================ onglet 4 : repères */
+
+  function reperesDe(esId) {
+    var liste = D.REPERES.filter(function (r) {
+      return r.es === esId && !etat.reperesMasques[r.id];
+    });
+    return liste.concat(etat.reperesPerso.filter(function (r) { return r.es === esId; }))
+      .sort(function (a, b) { return a.km - b.km; });
+  }
+
+  function dessinerReperes() {
+    var corps = $("table-reperes"), liste = reperesDe(etat.esReperes);
+    vider(corps);
+    if (!liste.length) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td style='color:var(--faible)'>Aucun repère sur cette ES.</td>";
+      corps.appendChild(tr);
+    }
+    liste.forEach(function (r) {
+      var tr = document.createElement("tr");
+      var perso = r.id.indexOf("perso-") === 0;
+      tr.innerHTML = "<td class='n' style='width:92px'><strong>" + nb(r.km) + "</strong>"
+        + "<span class='min'>km</span></td><td>" + r.texte
+        + (perso ? "<span class='min'>ajouté par vous</span>" : "") + "</td>";
+      tr.addEventListener("click", function () {
+        if (!confirm("Retirer ce repère ?\n" + nb(r.km) + " km — " + r.texte)) return;
+        if (perso) {
+          etat.reperesPerso = etat.reperesPerso.filter(function (x) { return x.id !== r.id; });
+        } else {
+          etat.reperesMasques[r.id] = true;
+        }
+        sauver(true); dessinerReperes();
+      });
+      corps.appendChild(tr);
+    });
+  }
+
+  $("b-repere-ici").addEventListener("click", function () {
+    // Posé pendant une reconnaissance, donc en roulant : le kilomètre est
+    // figé à l'instant du geste, et non à celui de la validation — sinon on
+    // enregistre le point où l'on a fini de taper, deux cents mètres plus loin.
+    var km = etat.course ? distanceEs() : 0;
+    var es = etat.course ? etat.course.es : etat.esReperes;
+    ouvrirPave({
+      titre: "Repère au km " + nb(km) + " · " + es,
+      choix: ["Chicane", "Plots — ne pas couper", "Gué", "Trou",
+              "Gravier", "Attention", "Saut", "Épingle"],
+      choixDefaut: "Attention",
+      aide: "Le kilomètre est celui de maintenant, pas celui de la validation.",
+      surValider: function (_, choisi) {
+        if (!choisi) return;
+        etat.reperesPerso.push({
+          id: "perso-" + Date.now(), es: es,
+          km: +km.toFixed(3), texte: choisi
+        });
+        sauver(true); bip(1046, 0.1); vibrer(50); dessinerReperes();
+      }
+    });
+  });
+
+  function surveillerReperes(d) {
+    if (!etat.course) return;
+    var liste = reperesDe(etat.course.es);
+    var r = C.repereAVenir(d, liste, etat.course.annonces, 150);
+    var bandeau = $("danger");
+    if (r) {
+      etat.course.annonces[r.id] = true;
+      sauver(true);
+      bandeau.innerHTML = r.texte + "<small>dans "
+        + Math.max(0, Math.round((r.km - d) * 1000)) + " m — km " + nb(r.km) + "</small>";
+      bandeau.hidden = false;
+      sequence([[1568, 0.14, 180], [1568, 0.14, 180], [1568, 0.22, 0]]);
+      vibrer([120, 70, 120, 70, 220]);
+      setTimeout(function () { bandeau.hidden = true; }, 7000);
+    }
+  }
+
+  /* ================================================ onglet 5 : réglages */
+
+  $("r-moyenne").value = etat.moyenneDefaut;
+  $("r-coef").value = etat.coefficient;
+  $("r-volume").value = Math.round(etat.volume * 100);
+  $("r-volume-val").textContent = Math.round(etat.volume * 100);
+
+  $("r-moyenne").addEventListener("change", function () {
+    var v = parseFloat(String(this.value).replace(",", "."));
+    if (!isNaN(v) && v > 0) { etat.moyenneDefaut = v; sauver(true); rendre(); }
+  });
+  $("r-coef").addEventListener("change", function () {
+    var v = parseFloat(String(this.value).replace(",", "."));
+    if (!isNaN(v) && v > 0.5 && v < 1.5) { etat.coefficient = v; sauver(true); rendre(); }
+  });
+  $("r-volume").addEventListener("input", function () {
+    etat.volume = (+this.value) / 100;
+    $("r-volume-val").textContent = this.value;
+    sauver();
+  });
+  $("b-tester-bip").addEventListener("click", function () {
+    debloquerAudio();
+    sequence([[1568, 0.14, 180], [1568, 0.14, 180], [1568, 0.22, 0]]);
+    vibrer([120, 70, 120]);
+  });
+
+  $("b-export").addEventListener("click", function () {
+    try {
+      var texte = JSON.stringify(etat, null, 1);
+      var lien = document.createElement("a");
+      lien.href = URL.createObjectURL(new Blob([texte], {type: "application/json"}));
+      lien.download = "copilote-lebel-"
+        + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "") + ".json";
+      document.body.appendChild(lien); lien.click();
+      setTimeout(function () {
+        URL.revokeObjectURL(lien.href); lien.remove();
+      }, 2000);
+      $("sauvegarde-retour").textContent = "Fichier produit. Rangez-le hors du téléphone.";
+    } catch (e) {
+      $("sauvegarde-retour").textContent = "Export impossible : " + e.message;
+    }
+  });
+  $("b-import").addEventListener("click", function () { $("fichier-import").click(); });
+  $("fichier-import").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var lecteur = new FileReader();
+    lecteur.onload = function () {
+      try {
+        var lu = JSON.parse(lecteur.result);
+        if (!lu || typeof lu !== "object" || lu.version === undefined) {
+          throw new Error("ce fichier n'est pas une sauvegarde du copilote");
+        }
+        if (!confirm("Remplacer toutes les données par ce fichier ?")) return;
+        var base = etatNeuf();
+        for (var k in lu) if (Object.prototype.hasOwnProperty.call(base, k)) base[k] = lu[k];
+        etat = base; sauver(true);
+        $("sauvegarde-retour").textContent = "Sauvegarde chargée.";
+        setTimeout(function () { location.reload(); }, 700);
+      } catch (e) {
+        $("sauvegarde-retour").textContent = "Fichier refusé : " + e.message;
+      }
+    };
+    lecteur.readAsText(f);
+    this.value = "";
+  });
+
+  $("b-raz-course").addEventListener("click", function () {
+    if (!confirm("Effacer pointages, résultats d'ES et compteurs ?")) return;
+    etat.pointes = {}; etat.departs = {}; etat.historique = [];
+    etat.course = null; etat.compteurM = 0;
+    etat.tripTotalOrigine = 0; etat.tripPartielOrigine = 0;
+    annoncesCh = {};
+    sauver(true); location.reload();
+  });
+  $("b-raz-tout").addEventListener("click", function () {
+    if (!confirm("Tout réinitialiser, réglages compris ?")) return;
+    try { localStorage.removeItem(CLE); } catch (e) {}
+    location.reload();
+  });
+
+  $("b-maj").addEventListener("click", function () {
+    // Le service worker sert son cache tant que sa version ne change pas.
+    // Ce bouton le vide et recharge : c'est l'issue quand une correction
+    // publiée la veille n'arrive pas sur le téléphone.
+    var fini = function () { location.reload(true); };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.map(function (r) { return r.unregister(); }));
+      }).then(function () {
+        return (window.caches ? caches.keys().then(function (n) {
+          return Promise.all(n.map(function (x) { return caches.delete(x); }));
+        }) : null);
+      }).then(fini, fini);
+    } else fini();
+  });
+
+  $("a-propos").innerHTML = "Version " + D.version + " · " + D.rallye + "<br>" + D.dates
+    + "<br>Heure locale Indian/Reunion (UTC+4)."
+    + "<br>Hors-ligne, sans compte, sans requête réseau.";
+
+  /* ================================================== boucle d'affichage */
+
+  function rendre() {
+    voyant("v-heure", "", C.secondesVersHeure(secondesDuJour(), true));
+    if (gpsActif) {
+      var mauvais = precisionM !== null && precisionM > C.FILTRE.accuracyMax;
+      voyant("v-gps", mauvais ? "alerte" : "actif",
+             "GPS " + (precisionM === null ? "" : Math.round(precisionM) + " m"));
+    }
+    if (pageCourante === "horaire") rendreProchain();
+    else if (pageCourante === "es") rendreEs();
+    else if (pageCourante === "trip") rendreTrip();
+    else if (pageCourante === "reperes") {
+      $("repere-km-actuel").textContent = nb(etat.course ? distanceEs() : 0);
+      // Même hors de l'onglet Régularité, les dangers doivent sonner.
+      if (etat.course) surveillerReperes(distanceEs());
+    }
+    if (etat.course && pageCourante !== "es") surveillerReperes(distanceEs());
+  }
+
+  /* ================================================= panne visible
+   *
+   * Une erreur non rattrapée arrête la boucle d'affichage : le chrono se
+   * fige sur sa dernière valeur, et rien ne le signale. Dans une voiture,
+   * on croit l'écart stable alors qu'il n'est plus calculé. Mieux vaut un
+   * bandeau rouge franc qu'un chiffre qui ment.
+   */
+  window.addEventListener("error", function (e) {
+    var b = $("danger");
+    if (!b) return;
+    b.innerHTML = "Anomalie — recharger la page"
+      + "<small>" + String(e.message || "").slice(0, 90) + "</small>";
+    b.hidden = false;
+  });
+
+  /* ========================================================= démarrage */
+
+  remplirChoixEs();
+  chargerMoyennes();
+  dessinerHoraire();
+  dessinerHistorique();
+  dessinerReperes();
+  majBoutonsEs();
+  demarrerGps();
+  demanderVeille();
+  rendre();
+  setInterval(rendre, 250);
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("service-worker.js").catch(function () {});
+    });
+  }
+})();

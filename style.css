@@ -1,0 +1,248 @@
+/* Copilote — habillage.
+ *
+ * L'écran est lu par quelqu'un secoué dans une voiture de rallye, de jour,
+ * en diagonale, pendant qu'il tient un roadbook de l'autre main. Tout en
+ * découle : fond noir pour ne pas éblouir, chiffres énormes, une seule
+ * information dominante par écran, onglets en bas là où le pouce arrive,
+ * et des cibles de frappe qu'on ne rate pas dans une épingle.
+ *
+ * Trois couleurs portent un sens, et rien d'autre ne les utilise :
+ * vert = dans la tolérance, ambre = à surveiller, rouge = hors tolérance.
+ */
+
+:root {
+  --fond: #0a0c0f;
+  --carte: #14181e;
+  --carte-2: #1c222a;
+  --trait: #2a323d;
+  --encre: #f2f5f8;
+  --doux: #8d97a5;
+  --faible: #5d6675;
+  --vert: #28d17c;
+  --ambre: #f0a32a;
+  --rouge: #ff5545;
+  --bleu: #4aa8ff;
+  --r: 14px;
+  --bas: calc(62px + env(safe-area-inset-bottom, 0px));
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--fond); color: var(--encre);
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  user-select: none; -webkit-user-select: none;
+}
+input, select { user-select: text; -webkit-user-select: text; }
+
+/* ------------------------------------------------------------- bandeaux */
+
+.entete {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-bottom: 1px solid var(--trait);
+  background: var(--fond); position: sticky; top: 0; z-index: 20;
+}
+.entete h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: -.02em; }
+.entete .etat { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.voyant {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; padding: 3px 7px; border-radius: 20px;
+  border: 1px solid var(--trait); color: var(--faible); white-space: nowrap;
+}
+.voyant.actif { color: var(--vert); border-color: #1d4a35; background: #0f2419; }
+.voyant.alerte { color: var(--ambre); border-color: #4a3a16; background: #241c0c; }
+.voyant.grave { color: var(--rouge); border-color: #4a211c; background: #24110f; }
+
+main { padding: 14px 14px var(--bas); max-width: 640px; margin: 0 auto; }
+.page { display: none; } .page.visible { display: block; }
+
+/* -------------------------------------------------------------- blocs */
+
+.carte {
+  background: var(--carte); border: 1px solid var(--trait);
+  border-radius: var(--r); padding: 14px; margin-bottom: 12px;
+}
+.carte.serre { padding: 0; overflow: hidden; }
+h2 { font-size: 13px; font-weight: 650; letter-spacing: .04em;
+     text-transform: uppercase; color: var(--doux); margin: 20px 0 10px; }
+.etiq { font-size: 11px; font-weight: 650; letter-spacing: .08em;
+        text-transform: uppercase; color: var(--faible); display: block; }
+.note { font-size: 12.5px; line-height: 1.5; color: var(--doux); margin: 8px 0 0; }
+
+/* -------------------------------------------- le chiffre qui domine */
+
+.geant { text-align: center; padding: 10px 0 4px; }
+.geant .valeur {
+  font-size: clamp(64px, 23vw, 118px); font-weight: 800;
+  letter-spacing: -.045em; line-height: .95; display: block;
+  font-variant-numeric: tabular-nums;
+}
+.geant .mot { font-size: 17px; font-weight: 700; letter-spacing: .14em;
+              text-transform: uppercase; display: block; margin-top: 6px; }
+.geant.vert .valeur, .geant.vert .mot { color: var(--vert); }
+.geant.ambre .valeur, .geant.ambre .mot { color: var(--ambre); }
+.geant.rouge .valeur, .geant.rouge .mot { color: var(--rouge); }
+.geant.neutre .valeur { color: var(--encre); }
+.geant.neutre .mot { color: var(--faible); }
+
+.chrono { font-size: clamp(44px, 15vw, 72px); font-weight: 800;
+          letter-spacing: -.04em; text-align: center; display: block; }
+
+/* ------------------------------------------------------------- grilles */
+
+.quatre, .deux { display: grid; gap: 1px; background: var(--trait);
+                 border: 1px solid var(--trait); border-radius: var(--r);
+                 overflow: hidden; margin-bottom: 12px; }
+.quatre { grid-template-columns: 1fr 1fr; }
+.deux { grid-template-columns: 1fr 1fr; }
+.case { background: var(--carte); padding: 11px 13px; }
+.case .etiq { margin-bottom: 4px; }
+.case .n { font-size: 25px; font-weight: 700; letter-spacing: -.03em;
+           display: block; line-height: 1.1; }
+.case .n small { font-size: 14px; font-weight: 600; color: var(--doux);
+                 letter-spacing: 0; margin-left: 2px; }
+.case .n.bleu { color: var(--bleu); }
+
+/* ------------------------------------------------------------- boutons */
+
+.bouton {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 62px; padding: 14px 16px;
+  border: 1px solid transparent; border-radius: var(--r);
+  background: var(--bleu); color: #04121f;
+  font: inherit; font-size: 18px; font-weight: 750; letter-spacing: -.01em;
+  cursor: pointer; margin-bottom: 10px;
+}
+.bouton:active { transform: scale(.985); filter: brightness(.92); }
+.bouton.vert { background: var(--vert); color: #04190f; }
+.bouton.rouge { background: var(--rouge); color: #1f0603; }
+.bouton.ambre { background: var(--ambre); color: #1f1403; }
+.bouton.creux { background: var(--carte-2); color: var(--encre);
+                border-color: var(--trait); }
+.bouton.petit { min-height: 48px; font-size: 15px; font-weight: 650;
+                padding: 10px 12px; }
+.bouton[disabled] { opacity: .38; }
+.rangee { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rangee .bouton { margin-bottom: 10px; }
+.rangee.deux-cols { grid-template-columns: 1fr 1fr; }
+
+/* -------------------------------------------------------------- saisie */
+
+label.champ { display: block; margin-bottom: 12px; }
+label.champ > span { display: block; font-size: 12px; font-weight: 650;
+                     color: var(--doux); margin-bottom: 6px; }
+input, select {
+  width: 100%; min-height: 52px; padding: 11px 13px;
+  font: inherit; font-size: 18px; font-variant-numeric: tabular-nums;
+  color: var(--encre); background: var(--carte-2);
+  border: 1px solid var(--trait); border-radius: 10px;
+}
+input:focus, select:focus { outline: 2px solid var(--bleu); outline-offset: -1px; }
+select { appearance: none; -webkit-appearance: none; padding-right: 36px;
+  background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' fill='none' stroke='%238d97a5' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center; }
+input[type="range"] { min-height: 40px; padding: 0; background: none;
+                      border: 0; accent-color: var(--bleu); }
+
+/* ------------------------------------------------------------ tableaux */
+
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { text-align: left; font-size: 10.5px; font-weight: 650; letter-spacing: .08em;
+     text-transform: uppercase; color: var(--faible);
+     padding: 9px 12px; border-bottom: 1px solid var(--trait); }
+td { padding: 11px 12px; border-bottom: 1px solid var(--trait);
+     vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+td.n { text-align: right; font-variant-numeric: tabular-nums; }
+tr.fait td { color: var(--doux); }
+tr.suivant td { background: #11202c; }
+tr.suivant td:first-child { box-shadow: inset 3px 0 0 var(--bleu); }
+.min { font-size: 12.5px; color: var(--faible); display: block; margin-top: 2px; }
+
+/* ------------------------------------------------------------- alertes */
+
+.avis { padding: 12px 14px; border-radius: 11px; font-size: 14px;
+        line-height: 1.5; margin-bottom: 12px; border: 1px solid; }
+.avis.info { background: #0f1b26; border-color: #1e3b52; color: #a9cfee; }
+.avis.alerte { background: #241c0c; border-color: #4a3a16; color: #f3cb84; }
+.avis.grave { background: #24110f; border-color: #4a211c; color: #ffb0a6; }
+.avis b { color: var(--encre); display: block; margin-bottom: 3px; }
+
+/* Le bandeau de danger : il couvre l'écran parce qu'il doit interrompre. */
+#danger {
+  position: fixed; left: 0; right: 0;
+  top: env(safe-area-inset-top, 0px); z-index: 60;
+  background: var(--rouge); color: #1f0603;
+  padding: 16px 14px; text-align: center;
+  font-size: 22px; font-weight: 800; letter-spacing: -.01em;
+  box-shadow: 0 6px 26px rgba(0,0,0,.6);
+}
+#danger small { display: block; font-size: 14px; font-weight: 700;
+                opacity: .82; margin-top: 2px; letter-spacing: .02em; }
+#danger[hidden] { display: none; }
+
+/* ------------------------------------------------------------- onglets */
+
+.onglets {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  background: #0d1116; border-top: 1px solid var(--trait);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.onglets button {
+  background: none; border: 0; color: var(--faible);
+  font: inherit; font-size: 10.5px; font-weight: 650; letter-spacing: -.01em;
+  padding: 9px 2px 8px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+.onglets button svg { width: 21px; height: 21px; }
+.onglets button.actif { color: var(--bleu); }
+
+[hidden] { display: none !important; }
+.pile { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.lien { color: var(--bleu); text-decoration: none; font-size: 14px; }
+
+
+/* ------------------------------------------------- saisie en roulant
+ *
+ * Un pavé plein écran, des touches de 64 px, le résultat énorme au-dessus.
+ * Le copilote tape sans regarder longtemps et valide d'une main. C'est
+ * exactement ce qu'une boîte de dialogue native ne permet pas.
+ */
+#pave {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(6, 8, 11, .96);
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+}
+#pave[hidden] { display: none; }
+.pave-boite { width: 100%; max-width: 460px; }
+.pave-ecran {
+  background: var(--carte); border: 1px solid var(--trait);
+  border-radius: var(--r); padding: 14px 18px; margin: 8px 0 10px;
+  text-align: right; font-size: 46px; font-weight: 800;
+  letter-spacing: -.035em; font-variant-numeric: tabular-nums;
+  min-height: 78px; overflow: hidden; white-space: nowrap;
+}
+.pave-ecran .pave-unite { font-size: 19px; font-weight: 650;
+                          color: var(--doux); margin-left: 8px; }
+.pave-touches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pave-touches button {
+  min-height: 64px; border-radius: 12px; border: 1px solid var(--trait);
+  background: var(--carte-2); color: var(--encre);
+  font: inherit; font-size: 26px; font-weight: 700; cursor: pointer;
+}
+.pave-touches button:active { background: var(--trait); }
+.pave-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pave-choix button {
+  min-height: 58px; border-radius: 12px; border: 1px solid var(--trait);
+  background: var(--carte-2); color: var(--encre);
+  font: inherit; font-size: 15px; font-weight: 650; cursor: pointer;
+  padding: 8px 10px;
+}
+.pave-choix button.sel { border-color: var(--bleu); background: #11202c;
+                         color: var(--bleu); }

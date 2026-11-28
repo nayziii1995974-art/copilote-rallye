@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0a0c0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Copilote">
+<title>Copilote — Rallye Lé Bel</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="danger" hidden></div>
+
+<!-- Saisie en roulant. Une boîte de dialogue native est inutilisable dans
+     une épingle : clavier minuscule, bouton de validation hors de portée du
+     pouce, et tout le reste de la page figé derrière. -->
+<div id="pave" hidden>
+  <div class="pave-boite">
+    <span class="etiq" id="pave-titre">—</span>
+    <div class="pave-ecran"><span id="pave-valeur">0</span><span
+         class="pave-unite" id="pave-unite">km</span></div>
+    <p class="note" id="pave-aide" style="margin:0 0 12px"></p>
+    <div class="pave-touches" id="pave-touches"></div>
+    <div class="pave-choix" id="pave-choix" hidden></div>
+    <div class="rangee deux-cols" style="margin-top:10px">
+      <button class="bouton creux" id="pave-annuler">Annuler</button>
+      <button class="bouton vert" id="pave-valider">Valider</button>
+    </div>
+  </div>
+</div>
+
+<header class="entete">
+  <h1 id="titre-page">Horaire</h1>
+  <div class="etat">
+    <span class="voyant" id="v-gps">GPS</span>
+    <span class="voyant" id="v-veille">Veille</span>
+    <span class="voyant" id="v-heure">--:--</span>
+  </div>
+</header>
+
+<main>
+
+<!-- ======================================================== 1. HORAIRE -->
+<section class="page visible" id="page-horaire">
+  <div id="horaire-aucun-depart" class="avis alerte" hidden>
+    <b>Heure de départ non saisie</b>
+    Sans elle, aucune heure idéale ne peut être calculée. Saisissez le départ
+    de <strong>votre</strong> équipage, pas celui de la première voiture.
+  </div>
+
+  <div class="carte" id="prochain-bloc">
+    <span class="etiq">Prochain contrôle</span>
+    <div style="font-size:19px;font-weight:700;margin:6px 0 2px" id="prochain-nom">—</div>
+    <div class="note" id="prochain-ideale" style="margin:0 0 10px">—</div>
+    <span class="chrono" id="prochain-compte">--:--</span>
+    <div class="note" style="text-align:center" id="prochain-etat">—</div>
+  </div>
+
+  <button class="bouton vert" id="b-pointer">Pointer maintenant</button>
+  <div class="rangee deux-cols">
+    <button class="bouton creux petit" id="b-pointer-autre">Pointer à une autre heure</button>
+    <button class="bouton creux petit" id="b-annuler-pointage">Annuler le dernier</button>
+  </div>
+
+  <h2>Départs</h2>
+  <div class="carte">
+    <label class="champ"><span>Étape 1 — CH0, départ Ciné Grand Sud (samedi)</span>
+      <input type="time" id="depart-CH0" step="60"></label>
+    <label class="champ" style="margin-bottom:4px"><span>Étape 2 — CH6B, départ Ciné Grand Sud (dimanche)</span>
+      <input type="time" id="depart-CH6B" step="60"></label>
+    <div class="avis alerte" style="margin:10px 0 0" id="avis-conflit"></div>
+  </div>
+
+  <h2>Étape 1 — samedi 5 décembre</h2>
+  <div class="carte serre"><table><tbody id="table-ch-1"></tbody></table></div>
+  <h2>Étape 2 — dimanche 6 décembre</h2>
+  <div class="carte serre"><table><tbody id="table-ch-2"></tbody></table></div>
+  <p class="note">Touchez une ligne pour modifier son temps imparti, son
+    heure de pointage, ou autoriser l'avance.</p>
+</section>
+
+<!-- ===================================================== 2. RÉGULARITÉ -->
+<section class="page" id="page-es">
+  <div class="carte" style="padding:10px 12px;margin-bottom:10px">
+    <div class="pile">
+      <select id="choix-es" style="flex:1;min-height:46px;font-size:16px"></select>
+      <button class="bouton creux petit" id="b-moyennes"
+              style="width:auto;margin:0;min-height:46px">Moyennes</button>
+    </div>
+  </div>
+
+  <div class="geant neutre" id="geant-ecart">
+    <span class="valeur" id="ecart-valeur">—</span>
+    <span class="mot" id="ecart-mot">en attente du top</span>
+  </div>
+
+  <div class="quatre">
+    <div class="case"><span class="etiq">Distance réelle</span>
+      <span class="n" id="es-reel">0,00<small> km</small></span></div>
+    <div class="case"><span class="etiq">Théorique</span>
+      <span class="n" id="es-theorique">0,00<small> km</small></span></div>
+    <div class="case"><span class="etiq">Temps écoulé</span>
+      <span class="n" id="es-temps">0:00</span></div>
+    <div class="case"><span class="etiq">Vitesse</span>
+      <span class="n" id="es-vitesse">0<small> km/h</small></span></div>
+  </div>
+
+  <div class="deux">
+    <div class="case"><span class="etiq">Moyenne imposée</span>
+      <span class="n" id="es-moyenne">50<small> km/h</small></span></div>
+    <div class="case"><span class="etiq">À tenir sur 1 km</span>
+      <span class="n bleu" id="es-conseil">—</span></div>
+  </div>
+
+  <button class="bouton vert" id="b-top">TOP DÉPART</button>
+  <button class="bouton rouge" id="b-arrivee" hidden>ARRIVÉE</button>
+
+  <div class="rangee">
+    <button class="bouton creux petit" id="b-moins10">−10 m</button>
+    <button class="bouton creux petit" id="b-recaler">Recaler à…</button>
+    <button class="bouton creux petit" id="b-plus10">+10 m</button>
+  </div>
+
+  <div id="bloc-moyennes" hidden>
+    <h2>Moyennes de cette ES</h2>
+    <div class="carte">
+      <label class="champ"><span>Moyenne au départ (km/h)</span>
+        <input type="number" id="es-moyenne-saisie" inputmode="decimal" step="0.1" min="1" max="200"></label>
+      <span class="etiq" style="margin-bottom:8px">Changements de moyenne</span>
+      <div id="liste-segments"></div>
+      <div class="rangee deux-cols" style="margin-top:8px">
+        <button class="bouton creux petit" id="b-ajout-segment">+ changement</button>
+        <button class="bouton creux petit" id="b-fermer-moyennes">Fermer</button>
+      </div>
+      <p class="note">Un changement s'exprime en « à partir du km X, moyenne
+        Y ». Le temps théorique s'intègre segment par segment : appliquer une
+        moyenne unique à une ES qui en compte deux donne un écart faux dès le
+        premier kilomètre.</p>
+    </div>
+  </div>
+
+  <h2>Résultats enregistrés</h2>
+  <div class="carte serre"><table><tbody id="table-historique"></tbody></table></div>
+</section>
+
+<!-- ===================================================== 3. TRIPMASTER -->
+<section class="page" id="page-trip">
+  <div class="carte">
+    <span class="etiq">Partiel</span>
+    <span class="chrono" id="trip-partiel" style="margin:4px 0 0">0,00</span>
+    <div class="note" style="text-align:center">kilomètres</div>
+  </div>
+  <button class="bouton vert" id="b-raz-partiel">REMISE À ZÉRO DU PARTIEL</button>
+
+  <div class="deux">
+    <div class="case"><span class="etiq">Total</span>
+      <span class="n" id="trip-total">0,00<small> km</small></span></div>
+    <div class="case"><span class="etiq">Vitesse</span>
+      <span class="n" id="trip-vitesse">0<small> km/h</small></span></div>
+  </div>
+  <button class="bouton creux petit" id="b-raz-total">Remettre le total à zéro</button>
+
+  <h2>Étalonnage</h2>
+  <div class="carte">
+    <p class="note" style="margin:0 0 12px">Roulez une distance connue du
+      roadbook, puis saisissez la distance officielle. Le coefficient obtenu
+      s'applique partout, ES comprises. Sans étalonnage, un écart de 1 % sur
+      14 km fait 140 m — et autant de secondes de faux.</p>
+    <div class="deux" style="margin-bottom:12px">
+      <div class="case"><span class="etiq">Mesuré (partiel)</span>
+        <span class="n" id="etal-mesure">0,00<small> km</small></span></div>
+      <div class="case"><span class="etiq">Coefficient</span>
+        <span class="n" id="etal-coef">1,0000</span></div>
+    </div>
+    <label class="champ"><span>Distance officielle du tronçon (km)</span>
+      <input type="number" id="etal-officielle" inputmode="decimal" step="0.01" min="0.1"
+             placeholder="ex. 5,00"></label>
+    <button class="bouton petit" id="b-etalonner">Calculer et appliquer</button>
+    <p class="note" id="etal-retour"></p>
+  </div>
+
+  <div class="carte">
+    <span class="etiq">Signal GPS</span>
+    <div class="note" id="gps-detail" style="margin-top:6px">En attente…</div>
+  </div>
+</section>
+
+<!-- ======================================================== 4. REPÈRES -->
+<section class="page" id="page-reperes">
+  <div class="carte">
+    <span class="etiq">ES affichée</span>
+    <select id="choix-es-reperes" style="margin-top:8px"></select>
+    <button class="bouton petit" id="b-repere-ici" style="margin:12px 0 0">
+      + Repère ici (km <span id="repere-km-actuel">0,00</span>)</button>
+  </div>
+  <div class="carte serre"><table><tbody id="table-reperes"></tbody></table></div>
+  <p class="note">Annonce sonore et bandeau 150 m avant chaque repère,
+    pendant une ES. Un repère déjà annoncé ne se répète pas : un bip qui
+    revient sans cesse devient un bruit qu'on n'écoute plus.</p>
+</section>
+
+<!-- ======================================================= 5. RÉGLAGES -->
+<section class="page" id="page-reglages">
+  <div class="carte">
+    <label class="champ"><span>Moyenne par défaut (km/h)</span>
+      <input type="number" id="r-moyenne" inputmode="decimal" step="0.5" min="1" max="200"></label>
+    <label class="champ"><span>Coefficient d'étalonnage</span>
+      <input type="number" id="r-coef" inputmode="decimal" step="0.0001" min="0.5" max="1.5"></label>
+    <label class="champ" style="margin-bottom:6px"><span>Volume des bips — <span id="r-volume-val">70</span> %</span>
+      <input type="range" id="r-volume" min="0" max="100" step="5"></label>
+    <button class="bouton creux petit" id="b-tester-bip">Tester le bip</button>
+  </div>
+
+  <h2>Sauvegarde</h2>
+  <div class="carte">
+    <p class="note" style="margin:0 0 12px">Tout est enregistré dans ce
+      téléphone et nulle part ailleurs. Aucune donnée ne sort de l'appareil.
+      Exportez avant le rallye : un téléphone se perd.</p>
+    <div class="rangee deux-cols">
+      <button class="bouton creux petit" id="b-export">Exporter</button>
+      <button class="bouton creux petit" id="b-import">Importer</button>
+    </div>
+    <input type="file" id="fichier-import" accept="application/json,.json" hidden>
+    <p class="note" id="sauvegarde-retour"></p>
+  </div>
+
+  <h2>Remise à zéro</h2>
+  <div class="carte">
+    <p class="note" style="margin:0 0 12px">Efface les pointages, les
+      résultats d'ES et les compteurs. Conserve les temps impartis, les
+      moyennes, les repères et le coefficient.</p>
+    <button class="bouton creux petit" id="b-raz-course">Effacer la course</button>
+    <p class="note" style="margin-top:14px">Tout effacer, y compris les
+      réglages :</p>
+    <button class="bouton creux petit" id="b-raz-tout">Tout réinitialiser</button>
+  </div>
+
+  <div class="carte">
+    <span class="etiq">À propos</span>
+    <p class="note" id="a-propos"></p>
+    <button class="bouton creux petit" id="b-maj" style="margin-top:10px">
+      Forcer la mise à jour</button>
+    <p class="note">Si une correction a été publiée et que l'application ne
+      la montre pas, ce bouton vide le cache et recharge. Vérifiez ensuite
+      que le numéro de version a changé.</p>
+  </div>
+</section>
+
+</main>
+
+<nav class="onglets">
+  <button data-page="horaire" class="actif">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></svg>
+    Horaire</button>
+  <button data-page="es">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-7 4 4"/></svg>
+    Régularité</button>
+  <button data-page="trip">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round"><rect x="2.5" y="7.5" width="19" height="9" rx="2.2"/>
+    <path d="M7 7.5v9M12 7.5v9M17 7.5v9"/></svg>
+    Trip</button>
+  <button data-page="reperes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l9.5 17h-19z"/>
+    <path d="M12 9.5v4.5M12 16.8v.1"/></svg>
+    Repères</button>
+  <button data-page="reglages">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/>
+    <path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4L5.3 5.3"/></svg>
+    Réglages</button>
+</nav>
+
+<script src="calculs.js"></script>
+<script src="donnees.js"></script>
+<!-- Mode répétition : seulement si l'adresse porte « ?simulation ». Le
+     document.write garantit que le faux GPS est en place avant app.js, ce
+     qu'un chargement asynchrone ne garantirait pas. -->
+<script>
+if (location.search.indexOf("simulation") >= 0) {
+  document.write('<scr' + 'ipt src="simulation.js"><\/scr' + 'ipt>');
+}
+</script>
+<script src="app.js"></script>
+</body>
+</html>
