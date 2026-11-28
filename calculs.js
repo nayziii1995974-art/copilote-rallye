@@ -97,6 +97,31 @@
     return sortie;
   }
 
+  /**
+   * Le prochain contrôle à pointer : le premier qui ne l'est pas.
+   *
+   * La première version sautait les CH de départ dès que leur heure était
+   * saisie — CH0 et CH6B devenaient impossibles à pointer avec le bouton
+   * principal, alors que ce sont de vrais contrôles où l'on présente son
+   * carnet. On ne saute donc que ce qui est déjà pointé.
+   *
+   * @param {Array} chs      la liste, dans l'ordre
+   * @param {Array} lignes   le résultat de `horaires()`
+   * @return {Object|null} {index, ch, ligne, departManquant}
+   */
+  function prochainControle(chs, lignes) {
+    for (var i = 0; i < chs.length; i++) {
+      if (lignes[i].pointe !== null) continue;
+      return {
+        index: i, ch: chs[i], ligne: lignes[i],
+        // Un CH de départ sans heure saisie ne se pointe pas : on ne saurait
+        // pas à quoi comparer, ni d'où repartirait la cascade.
+        departManquant: !!(chs[i].depart && lignes[i].ideale === null)
+      };
+    }
+    return null;
+  }
+
   /* --------------------------------------------------------- régularité
    *
    * Une moyenne imposée peut changer en cours d'ES. Les segments sont donc
@@ -275,6 +300,7 @@
     secondesVersHeure: secondesVersHeure,
     duree: duree,
     horaires: horaires,
+    prochainControle: prochainControle,
     normaliserSegments: normaliserSegments,
     tempsTheorique: tempsTheorique,
     distanceTheorique: distanceTheorique,

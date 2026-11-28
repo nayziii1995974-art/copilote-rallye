@@ -94,6 +94,29 @@ verifie("partie à 7:30, arrivée à 11:59", heureDe(h2bis,"CH8A"), "11:59");
 verifie("soit 4 h 29 d'imparti dans les deux cas",
         (C.heureVersSecondes(heureDe(h2,"CH8A")) - C.heureVersSecondes("08:00")) / 60, 269);
 
+groupe("Quel contrôle pointer ensuite");
+function suivant(pointes, departs) {
+  var liste = etape1.concat(etape2);
+  var p = C.prochainControle(liste, C.horaires(liste, pointes, departs));
+  return p ? p.ch.id + (p.departManquant ? " (à saisir)" : "") : "aucun";
+}
+verifie("sans heure de départ, c'est le départ qu'il faut renseigner",
+        suivant({}, {}), "CH0 (à saisir)");
+// Le défaut corrigé : une fois l'heure saisie, CH0 était sauté et devenait
+// impossible à pointer, alors que c'est un vrai contrôle.
+verifie("l'heure saisie, CH0 reste à pointer", suivant({}, {CH0: 41400}), "CH0");
+verifie("CH0 pointé, on passe au CH0A",
+        suivant({CH0: 41400}, {CH0: 41400}), "CH0A");
+var etape1Faite = {};
+etape1.forEach(function (c) { etape1Faite[c.id] = 43200; });
+verifie("l'étape 1 faite, le départ de l'étape 2 est à saisir",
+        suivant(etape1Faite, {CH0: 41400}), "CH6B (à saisir)");
+verifie("et une fois saisi, CH6B reste à pointer",
+        suivant(etape1Faite, {CH0: 41400, CH6B: 28800}), "CH6B");
+var tout = {};
+etape1.concat(etape2).forEach(function (c) { tout[c.id] = 43200; });
+verifie("tout pointé : plus rien", suivant(tout, {}), "aucun");
+
 /* --------------------------------------------------------- régularité */
 groupe("Temps théorique et écart");
 verifie("50 km/h sur 10 km = 12 min", C.tempsTheorique(10, [], 50), 720, 0.001);

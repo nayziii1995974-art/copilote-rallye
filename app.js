@@ -154,6 +154,14 @@
   function debloquerAudio() {
     if (audioPret) return;
     try {
+      // Sur iPhone, le bouton silence latéral coupe le son des pages web.
+      // Pour une application dont les alertes SONT le service, c'est une
+      // panne silencieuse. Déclarer la session en « playback » demande à
+      // iOS de la traiter comme de la lecture média, qui passe outre le
+      // bouton silence (Safari 16.4 et au-delà).
+      try {
+        if (navigator.audioSession) navigator.audioSession.type = "playback";
+      } catch (e) { /* navigateur plus ancien : l'avertissement reste */ }
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       audio = audio || new Ctx();
@@ -241,6 +249,19 @@
     gpsActif = true;
 
     var pas = C.pasGps(dernierPoint, point);
+
+    // La vitesse se calcule AVANT de remplacer le point précédent. Après,
+    // l'intervalle vaut zéro et la vitesse déduite part à l'infini — un
+    // défaut invisible sur iPhone, qui donne sa vitesse, mais bien réel sur
+    // un appareil qui ne la donne pas.
+    if (point.vitesse !== null) {
+      vitesseKmh = Math.max(0, point.vitesse * 3.6);
+    } else if (pas.metres > 0 && dernierPoint) {
+      var dt = (point.t - dernierPoint.t) / 1000;
+      if (dt > 0) vitesseKmh = pas.metres / dt * 3.6;
+    }
+    if (pas.raison === "à l'arrêt") vitesseKmh = 0;
+
     if (pas.retenu) {
       if (pas.metres > 0) {
         etat.compteurM += pas.metres * (etat.coefficient || 1);
@@ -254,13 +275,6 @@
       // ferait sauter la distance au point suivant.
       if (pas.raison === "saut GPS") dernierPoint = point;
     }
-
-    vitesseKmh = (point.vitesse !== null) ? Math.max(0, point.vitesse * 3.6)
-      : (pas.metres && dernierPoint ? vitesseKmh : 0);
-    if (point.vitesse === null && pas.metres > 0) {
-      vitesseKmh = pas.metres / Math.max(0.3, (point.t - (dernierPoint ? dernierPoint.t : point.t)) / 1000) * 3.6;
-    }
-    if (dernierRejet === "à l'arrêt") vitesseKmh = 0;
   }
 
   function surErreurGps(err) {
@@ -398,14 +412,7 @@
 
   /** Le prochain CH non pointé. C'est lui qui commande tout l'écran. */
   function prochainCh() {
-    var h = horairesCalcules();
-    for (var i = 0; i < h.length; i++) {
-      if (h[i].pointe === null && !D.CH[i].depart) return {ligne: h[i], ch: D.CH[i]};
-      if (h[i].pointe === null && D.CH[i].depart && h[i].ideale === null) {
-        return {ligne: h[i], ch: D.CH[i], departManquant: true};
-      }
-    }
-    return null;
+    return C.prochainControle(D.CH, horairesCalcules());
   }
 
   function dessinerHoraire() {
@@ -925,6 +932,7 @@
     });
   });
 
+  var minuterieDanger = null;
   function surveillerReperes(d) {
     if (!etat.course) return;
     var liste = reperesDe(etat.course.es);
@@ -938,7 +946,11 @@
       bandeau.hidden = false;
       sequence([[1568, 0.14, 180], [1568, 0.14, 180], [1568, 0.22, 0]]);
       vibrer([120, 70, 120, 70, 220]);
-      setTimeout(function () { bandeau.hidden = true; }, 7000);
+      // Les plots des Tamarins sont à 2,4 puis 2,5 km : cent mètres, soit
+      // sept secondes à 50 km/h. Sans annuler le minuteur précédent, le
+      // bandeau du second disparaissait aussitôt affiché.
+      if (minuterieDanger) clearTimeout(minuterieDanger);
+      minuterieDanger = setTimeout(function () { bandeau.hidden = true; }, 7000);
     }
   }
 
