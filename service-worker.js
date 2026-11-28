@@ -9,7 +9,7 @@
  * ouvert l'application garderait l'ancienne, et la correction publiée la
  * veille du rallye ne lui parviendrait jamais.
  */
-var VERSION = "copilote-v5";
+var VERSION = "copilote-v6";
 var FICHIERS = [
   "./", "./index.html", "./style.css",
   "./calculs.js", "./donnees.js", "./app.js", "./simulation.js",
@@ -33,22 +33,32 @@ self.addEventListener("activate", function (e) {
   );
 });
 
+/* Cache SEUL. Aucune requête réseau tant que tout est en cache.
+ *
+ * La première version servait depuis le cache puis rafraîchissait en
+ * arrière-plan. C'était élégant et c'était faux ici : derrière un proxy
+ * protégé par mot de passe, cette requête de fond recevait un 401, et iOS
+ * affichait la demande d'identification à CHAQUE ouverture — y compris sur
+ * une application installée sur l'écran d'accueil, où elle est insupportable.
+ *
+ * Le rafraîchissement passe donc par un geste explicite : le bouton
+ * « Forcer la mise à jour » dans Réglages, ou un changement de VERSION
+ * ci-dessus suivi d'un rechargement avec réseau. Pour un outil qui doit
+ * démarrer en trois secondes au pied d'une spéciale, c'est le bon échange.
+ */
 self.addEventListener("fetch", function (e) {
   if (e.request.method !== "GET") return;
+  var url;
+  try { url = new URL(e.request.url); } catch (err) { return; }
+  if (url.origin !== self.location.origin) return;
+
   e.respondWith(
     caches.match(e.request, {ignoreSearch: true}).then(function (reponse) {
-      if (reponse) {
-        // Servi depuis le cache, puis rafraîchi en arrière-plan si le réseau
-        // est là. L'utilisateur n'attend jamais le réseau.
-        fetch(e.request).then(function (frais) {
-          if (frais && frais.ok) {
-            caches.open(VERSION).then(function (c) { c.put(e.request, frais); });
-          }
-        }).catch(function () {});
-        return reponse;
-      }
-      return fetch(e.request).catch(function () {
-        return caches.match("./index.html");
+      if (reponse) return reponse;
+      // Adresse inconnue du cache — « ?simulation », un lien direct : on
+      // rend la page d'accueil plutôt que d'aller sur le réseau.
+      return caches.match("./index.html").then(function (repli) {
+        return repli || fetch(e.request);
       });
     })
   );

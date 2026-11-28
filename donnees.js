@@ -86,7 +86,7 @@
     // Affichée dans Réglages. Sans numéro visible, impossible de savoir si
     // le téléphone tourne sur la version corrigée ou sur celle d'avant :
     // un service worker sert son cache sans rien dire.
-    version: "5",
+    version: "6",
     rallye: "Rallye National BMW-ADA — Rallye Lé Bel",
     dates: "5 et 6 décembre 2026 · La Réunion",
     CH: CH, ES: ES, REPERES: REPERES,

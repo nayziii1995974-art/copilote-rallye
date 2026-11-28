@@ -123,12 +123,21 @@ ssh vps 'PUBLIE=1 bash ~/projets/copilote-rallye/deploy/servir.sh'
 
 L'application est alors sur `https://quentin.srv1401324.hstgr.cloud`.
 
-**Deux réserves, et elles sont sérieuses.**
+**Le mot de passe du proxy, et comment il a été neutralisé.**
 
-Le proxy demande un **mot de passe HTTP**. Une application installée sur
-l'écran d'accueil tourne dans un contexte séparé de Safari et ne reçoit pas
-toujours ce mot de passe : elle peut redemander à s'identifier au lancement,
-y compris sans réseau. **À tester sur le téléphone avant de s'y fier.**
+Le proxy demande un mot de passe HTTP, et l'application le redemandait à
+chaque ouverture — insupportable sur un outil posé sur l'écran d'accueil.
+
+La cause n'était pas le proxy mais le service worker : il servait la page
+depuis le cache *puis rafraîchissait en arrière-plan*. Cette requête de fond
+recevait un 401, et iOS affichait la demande d'identification. Le service
+worker ne touche plus au réseau du tout : une fois installé, l'application
+démarre sans une seule requête, donc sans mot de passe.
+
+En contrepartie, une mise à jour demande un geste : le bouton **« Forcer la
+mise à jour »** dans Réglages, qui vide le cache et recharge — là, le mot de
+passe est demandé une fois. Pour un outil qui doit démarrer en trois
+secondes au pied d'une spéciale, c'est le bon échange.
 
 Le port 18000 est le **seul port publié** de la machine. L'occuper retire de
 l'adresse publique ce qui s'y trouvait — ici l'espace comptable, replié sur
