@@ -1,0 +1,191 @@
+# Copilote — Rallye Lé Bel
+
+Application pour le siège droit en catégorie **VMRS (régularité)**.
+Rallye National BMW-ADA « Rallye Lé Bel », La Réunion, **5 et 6 décembre 2026**.
+
+Horaires des contrôles, régularité, tripmaster et repères. Hors-ligne,
+sans compte, sans aucune requête réseau sortante.
+
+---
+
+## Ce que l'application fait
+
+**Horaire.** Vous saisissez l'heure de départ de *votre* équipage. Chaque CH
+affiche son heure idéale et un compte à rebours, avec un signal à cinq
+minutes et à une minute. Les heures cascadent sur les **pointages réels**, pas
+sur les heures idéales : trois minutes perdues au CH0A décalent le CH0B de
+trois minutes, et pas davantage. Chaque heure dit si elle est **ferme** (le CH
+précédent est pointé) ou **prévisionnelle**. Tous les temps impartis sont
+modifiables, l'organisation publiant des correctifs jusqu'au dernier moment.
+
+**Régularité.** Top départ, puis un seul chiffre domine l'écran : l'écart en
+secondes, vert sous une seconde, ambre sous trois, rouge au-delà. En dessous :
+distance réelle et théorique, temps écoulé, vitesse, et la vitesse à tenir sur
+le prochain kilomètre pour effacer l'écart. La moyenne peut changer en cours
+d'ES ; le temps théorique s'intègre alors segment par segment.
+
+**Tripmaster.** Total et partiel au dixième de 10 m, avec étalonnage sur une
+distance connue du roadbook.
+
+**Repères.** Les plots des Tamarins et les chicanes de Notre-Dame sont
+pré-remplis. Bandeau rouge, bip et vibration 150 m avant. Un repère annoncé ne
+se répète pas. Un bouton pose un repère au kilomètre courant pendant les
+reconnaissances.
+
+## Ce qu'elle ne fait pas, et pourquoi
+
+Elle **ne remplace pas le roadbook** et ne connaît pas le tracé. Elle ne sait
+pas si vous êtes sur la bonne route.
+
+Elle **ne corrige pas une mauvaise moyenne**. Si la moyenne saisie n'est pas
+celle imposée, l'écart affiché est faux avec aplomb.
+
+Le GPS **n'est pas un tripmaster mécanique**. Sous un pont, dans une ravine ou
+sous les filaos, il perd en précision. Les points à plus de 25 m d'incertitude
+sont écartés, l'arrêt ne compte pas, les sauts sont rejetés — mais il reste
+une dérive, d'où l'étalonnage et les boutons de recalage.
+
+---
+
+## Avant le rallye — la liste qui compte
+
+À faire **cette semaine**, pas le 5 au matin.
+
+1. **Installer sur l'écran d'accueil** (voir plus bas) et ouvrir une fois en
+   mode avion, pour vérifier que tout s'affiche sans réseau.
+2. **Autoriser la position** : Réglages → Safari → Position → Autoriser. Sans
+   HTTPS et sans cette autorisation, rien ne fonctionne.
+3. **Étalonner.** Roulez une distance connue — une borne à l'autre sur une
+   route droite — et saisissez la distance officielle. Un écart de 1 % sur
+   14 km fait 140 m, donc une dizaine de secondes de faux.
+4. **Répéter.** Ouvrez l'adresse suivie de `?simulation` : une voiture
+   imaginaire dont vous réglez la vitesse. Lancez un top départ, voyez
+   l'écart se creuser, entendez les plots arriver.
+5. **Saisir les deux départs** et vérifier les temps impartis contre le
+   roadbook remis au briefing.
+6. **Exporter** depuis Réglages, et ranger le fichier ailleurs.
+
+### Le point à faire confirmer au briefing
+
+Le départ de l'étape 2 est donné à **8:00 par le roadbook** et à **7:30 par le
+règlement**. L'application affiche l'avertissement et ne tranche pas : trente
+minutes d'erreur faussent l'étape entière. Faites confirmer, puis saisissez.
+
+---
+
+## Installer sur l'iPhone
+
+1. Ouvrir l'adresse **dans Safari** (ni Chrome, ni un lien depuis une autre
+   application : seul Safari sait installer sur l'écran d'accueil).
+2. Bouton **Partager** → **Sur l'écran d'accueil** → **Ajouter**.
+3. Lancer depuis l'icône : l'application s'ouvre en plein écran, sans barre
+   d'adresse.
+4. Au premier lancement, accepter la demande de position.
+5. **Vérifier en mode avion** que tout s'affiche encore.
+
+L'écran reste allumé pendant une ES (Wake Lock, Safari 16.4 et au-delà). Le
+voyant « Veille » en haut à droite le confirme. S'il reste gris, réglez
+l'extinction automatique sur « Jamais » le temps du rallye.
+
+---
+
+## Mettre en ligne gratuitement, en HTTPS
+
+La géolocalisation **exige HTTPS**. Trois voies, de la plus simple à la plus
+durable.
+
+### GitHub Pages — recommandé
+
+Gratuit, HTTPS, et surtout **sans mot de passe** : c'est ce qui compte pour
+une application installée sur l'écran d'accueil.
+
+```bash
+# Dépôt public, puis depuis ce dossier :
+git remote add github https://github.com/VOTRECOMPTE/copilote-rallye.git
+git push github main
+```
+
+Puis sur GitHub : **Settings → Pages → Source : Deploy from a branch →
+`main` / `(root)` → Save**. L'adresse est
+`https://VOTRECOMPTE.github.io/copilote-rallye/` au bout d'une minute.
+
+### Netlify — par glisser-déposer
+
+Sur [app.netlify.com/drop](https://app.netlify.com/drop), déposez le dossier.
+Adresse HTTPS immédiate, sans compte pour un essai.
+
+### Le serveur Axorun
+
+```bash
+rsync -az --exclude .git ./ vps:~/projets/copilote-rallye/
+ssh vps 'PUBLIE=1 bash ~/projets/copilote-rallye/deploy/servir.sh'
+```
+
+L'application est alors sur `https://quentin.srv1401324.hstgr.cloud`.
+
+**Deux réserves, et elles sont sérieuses.**
+
+Le proxy demande un **mot de passe HTTP**. Une application installée sur
+l'écran d'accueil tourne dans un contexte séparé de Safari et ne reçoit pas
+toujours ce mot de passe : elle peut redemander à s'identifier au lancement,
+y compris sans réseau. **À tester sur le téléphone avant de s'y fier.**
+
+Le port 18000 est le **seul port publié** de la machine. L'occuper retire de
+l'adresse publique ce qui s'y trouvait — ici l'espace comptable, replié sur
+le tunnel 18002.
+
+Pour rendre l'adresse publique à l'espace comptable après le rallye :
+
+```bash
+ssh vps 'tmux kill-session -t copilote-rallye'
+ssh vps 'PUBLIE=1 bash ~/projets/espace-comptable/deploy/installer-sandbox.sh'
+```
+
+---
+
+## Mettre à jour
+
+Un service worker sert son cache tant que sa version ne change pas : un
+iPhone qui a déjà ouvert l'application **garderait l'ancienne**, et une
+correction publiée la veille ne lui parviendrait jamais.
+
+À chaque modification, incrémenter **les deux** :
+
+- `VERSION` dans `service-worker.js`
+- `version` dans `donnees.js` (affichée dans Réglages)
+
+Le numéro visible dans Réglages permet de vérifier ce qui tourne vraiment.
+En cas de doute, le bouton **« Forcer la mise à jour »** vide le cache et
+recharge.
+
+---
+
+## Tests
+
+Ouvrir `tests.html`. **72 tests** sur les fonctions qui décident d'une
+pénalité : lecture du roadbook, cascade des horaires, temps théorique sur
+plusieurs moyennes, signe de l'écart, filtrage GPS, annonce des repères,
+rythme de sauvegarde, et un roulage simulé de bout en bout.
+
+Un test mérite d'être lu : avec **3 km à 60 puis 2 km à 40**, une moyenne
+unique de 50 km/h donne le bon résultat *à l'arrivée* — et **36 secondes
+d'avance imaginaire au km 3**, là où se placent les contrôles secrets. C'est
+pour cela que le temps théorique s'intègre segment par segment.
+
+---
+
+## Fichiers
+
+```
+index.html         les cinq écrans
+style.css          thème sombre, gros chiffres, onglets sous le pouce
+calculs.js         les fonctions pures — tout ce qui décide d'une pénalité
+donnees.js         le rallye : CH, ES, repères. Point de départ, modifiable
+app.js             GPS, veille, son, persistance, affichage
+simulation.js      mode répétition, chargé seulement avec « ?simulation »
+service-worker.js  le cache qui rend l'application utilisable sans réseau
+tests.html         les 72 tests
+```
+
+Aucune bibliothèque, aucun outil de construction, aucune requête sortante.
+Les données vivent dans le `localStorage` du téléphone et nulle part ailleurs.
