@@ -170,6 +170,40 @@ tr.touchable { cursor: pointer; }
 tr.touchable:active td { background: #1a2b22; }
 .min { font-size: 12.5px; color: var(--faible); display: block; margin-top: 2px; }
 
+/* ------------------------------------------------------------ parcours */
+
+/* Le fil du parcours : une colonne de temps à gauche, le ruban de la route
+   au milieu, et ce qu'on y fait à droite. Le ruban est ce qui fait lire la
+   journée d'un trait plutôt que ligne par ligne. */
+.fil { position: relative; padding-left: 26px; }
+.fil::before { content: ""; position: absolute; left: 7px; top: 4px; bottom: 4px;
+               width: 2px; background: var(--trait); border-radius: 2px; }
+.fil > div { position: relative; }
+.fil > div::before { content: ""; position: absolute; left: -23px; top: 15px;
+                     width: 8px; height: 8px; border-radius: 50%;
+                     background: var(--trait); }
+.pas-ch::before { background: var(--encre) !important; box-shadow: 0 0 0 3px var(--fond); }
+.pas-es::before { background: var(--ambre) !important; }
+.pas-liaison::before { background: var(--bleu) !important; }
+.pas { padding: 9px 0; border-bottom: 1px solid var(--trait); }
+.fil > div:last-child .pas { border-bottom: 0; }
+.pas-titre { font-size: 15px; font-weight: 700; }
+.pas-tag { display: block; font-size: 10px; font-weight: 700; letter-spacing: .09em;
+           text-transform: uppercase; color: var(--faible); margin-bottom: 3px; }
+.pas-liaison .pas-tag { color: var(--bleu); }
+.pas-es .pas-tag { color: var(--ambre); }
+.pas-ici .pas-titre { color: var(--vert); }
+.pas-ici::before { background: var(--vert) !important;
+                   box-shadow: 0 0 0 3px rgba(40,209,124,.22); }
+.pas-passe .pas-titre, .pas-passe .note { opacity: .5; }
+.pas .note { margin: 2px 0 0; }
+.pas-heure { float: right; font-variant-numeric: tabular-nums;
+             font-size: 14px; font-weight: 700; color: var(--doux);
+             margin-left: 10px; }
+.pas-detail { margin: 8px 0 2px; }
+.pas-detail table { font-size: 14px; }
+.pas-detail td { padding: 7px 10px; }
+
 /* ------------------------------------------------------------- alertes */
 
 .avis { padding: 12px 14px; border-radius: 11px; font-size: 14px;
@@ -196,7 +230,7 @@ tr.touchable:active td { background: #1a2b22; }
 
 .onglets {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-template-columns: repeat(7, 1fr);
   background: #0d1116; border-top: 1px solid var(--trait);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

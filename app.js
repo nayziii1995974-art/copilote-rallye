@@ -382,12 +382,14 @@
   /* ======================================================== onglets */
 
   var pageCourante = "horaire";
-  var titres = {horaire: "Horaire", es: "Régularité", carte: "Carte",
-                trip: "Tripmaster", reperes: "Repères", reglages: "Réglages"};
+  var titres = {horaire: "Horaire", parcours: "Parcours", es: "Régularité",
+                carte: "Carte", trip: "Tripmaster", reperes: "Repères",
+                reglages: "Réglages"};
 
   function allerA(page) {
     pageCourante = page;
-    ["horaire", "es", "carte", "trip", "reperes", "reglages"].forEach(function (p) {
+    ["horaire", "parcours", "es", "carte", "trip", "reperes",
+     "reglages"].forEach(function (p) {
       $("page-" + p).classList.toggle("visible", p === page);
     });
     Array.prototype.forEach.call(document.querySelectorAll(".onglets button"),
@@ -396,6 +398,7 @@
     if (page === "carte") remplirChoixTrace();
     if (page === "reperes") dessinerReperes();
     if (page === "horaire") dessinerHoraire();
+    if (page === "parcours") dessinerParcours();
     rendre();
   }
   Array.prototype.forEach.call(document.querySelectorAll(".onglets button"),
@@ -599,6 +602,246 @@
       }
     });
   }
+
+  /* ============================================== onglet : parcours
+   *
+   * La journée remise dans l'ordre où on la roule : liaison, spéciale,
+   * assistance, contrôle. L'onglet Horaire donne les contrôles, parce que
+   * ce sont eux qui donnent les pénalités ; celui-ci donne la route entre
+   * eux, parce que c'est elle qu'on conduit.
+   *
+   * Chaque liaison se déplie sur sa feuille de route complète, chaque
+   * spéciale sur ses repères. Rien n'est calculé ici : tout vient des
+   * mêmes données que le reste de l'application.
+   */
+
+  var LIEUX_LIAISON = {
+    cine: "Ciné Grand Sud", assistance: "Parc assistance",
+    regroupement: "Parc regroupement",
+    panon_d: "Départ Montée Panon", panon_a: "Arrivée Montée Panon",
+    tamarins_d: "Départ Tamarins", tamarins_a: "Arrivée Tamarins",
+    ndp_d: "Départ Notre-Dame", ndp_a: "Arrivée Notre-Dame"
+  };
+  var parcoursEtape = null;   // null : celle du prochain contrôle
+  var parcoursOuvert = null;  // la ligne dépliée, s'il y en a une
+
+  function nomDeLieu(code) { return LIEUX_LIAISON[code] || code || "?"; }
+
+  function esCourue(id) {
+    return (etat.historique || []).some(function (h) { return h.es === id; });
+  }
+
+  function etapeParcours() {
+    if (parcoursEtape) return parcoursEtape;
+    var p = prochainCh();
+    return p ? p.ch.etape : 1;
+  }
+
+  function lignesDuParcours() {
+    return C.parcours(D.CH.map(function (c) {
+      return {id: c.id, etape: c.etape, imparti: impartiDe(c)};
+    }), D.ES_DE_CH, D.LIAISON_VERS_CH);
+  }
+
+  function pas(classe, titre, droite, note, etiquette) {
+    var enveloppe = document.createElement("div");
+    var d = document.createElement("div");
+    d.className = "pas " + classe;
+    // Une étiquette d'un mot : de loin, on doit voir d'un coup d'œil si la
+    // ligne est une route, une spéciale ou une attente.
+    if (etiquette) {
+      var e = document.createElement("span");
+      e.className = "pas-tag";
+      e.textContent = etiquette;
+      d.appendChild(e);
+    }
+    var t = document.createElement("div");
+    t.className = "pas-titre";
+    if (droite) {
+      var h = document.createElement("span");
+      h.className = "pas-heure";
+      h.innerHTML = droite;
+      t.appendChild(h);
+    }
+    t.appendChild(document.createTextNode(titre));
+    d.appendChild(t);
+    if (note) {
+      var n = document.createElement("p");
+      n.className = "note";
+      n.innerHTML = note;
+      d.appendChild(n);
+    }
+    enveloppe.appendChild(d);
+    return {bloc: enveloppe, corps: d};
+  }
+
+  function dessinerParcours() {
+    var etape = etapeParcours();
+    [1, 2].forEach(function (n) {
+      $("b-parcours-" + n).classList.toggle("creux", n !== etape);
+    });
+
+    var h = horairesCalcules(), parId = {}, chParId = {};
+    h.forEach(function (l) { parId[l.id] = l; });
+    D.CH.forEach(function (c) { chParId[c.id] = c; });
+    var prochain = prochainCh();
+    var idProchain = prochain ? prochain.ch.id : null;
+
+    var zone = $("parcours-liste");
+    vider(zone);
+    var fil = document.createElement("div");
+    fil.className = "carte fil";
+    var kmEs = 0, kmLiaison = 0, premiere = null, derniere = null;
+
+    lignesDuParcours().forEach(function (ligne) {
+      var chCible = chParId[ligne.vers || ligne.id];
+      if (!chCible || chCible.etape !== etape) return;
+      var pointe = parId[chCible.id] && parId[chCible.id].pointe !== null;
+      // La clé porte le contrôle visé : la même liaison revient trois fois
+      // dans l'étape, et déplier l'une ne doit pas déplier les deux autres.
+      var cle = ligne.type + ":" + (ligne.es || ligne.cle || ligne.id)
+                + ":" + chCible.id;
+      var element = null;
+
+      if (ligne.type === "ch") {
+        var l = parId[ligne.id];
+        var heure = l.pointe !== null
+          ? "<span style='color:var(--vert)'>" + C.secondesVersHeure(l.pointe) + "</span>"
+          : (l.ideale === null ? "—" : C.secondesVersHeure(l.ideale));
+        if (premiere === null && l.ideale !== null) premiere = l.ideale;
+        if (l.ideale !== null) derniere = l.ideale;
+        element = pas("pas-ch" + (ligne.id === idProchain ? " pas-ici" : "")
+                      + (l.pointe !== null ? " pas-passe" : ""),
+                      chCible.id + " · " + chCible.nom, heure,
+                      l.pointe !== null ? "pointé"
+                        : (l.ideale === null ? "heure à saisir"
+                           : (l.estime ? "prévisionnel" : "heure ferme")));
+
+      } else if (ligne.type === "es") {
+        var es = esDe(ligne.es);
+        var r = segmentsEs(ligne.es);
+        kmEs += es ? es.distance : 0;
+        var enCours = etat.course && etat.course.es === ligne.es;
+        var faite = pointe || esCourue(ligne.es);
+        element = pas("pas-es" + (enCours ? " pas-ici" : "")
+                      + (faite && !enCours ? " pas-passe" : ""),
+                      ligne.es + " · " + (es ? es.nom : ""),
+                      nb(es ? es.distance : 0) + " km",
+                      (r.segments.length
+                        ? r.segments.length + " moyenne" + (r.segments.length > 1 ? "s" : "")
+                        : "moyenne " + nb(r.moyenne, 0) + " km/h")
+                      + " · " + (reperesDe(ligne.es).length
+                                 ? reperesDe(ligne.es).length + " repères"
+                                 : "aucun repère")
+                      + (enCours ? " · <strong>en cours</strong>" : ""),
+                      "Spéciale");
+
+      } else if (ligne.type === "liaison") {
+        var brute = LI.liaisons[ligne.cle];
+        if (!brute) return;
+        kmLiaison += brute.km;
+        var avecEs = !!D.ES_DE_CH[ligne.depuis || ""];
+        var ici = !pointe && chCible.id === idProchain && !etat.course;
+        element = pas("pas-liaison" + (ici ? " pas-ici" : "")
+                      + (pointe ? " pas-passe" : ""),
+                      nomDeLieu(brute.de) + " → " + nomDeLieu(brute.vers),
+                      nb(brute.km) + " km",
+                      brute.minutes + " min de route · le roadbook accorde "
+                      + brute.imparti + " min"
+                      + (avecEs ? " pour la spéciale et la liaison" : "")
+                      + " · " + brute.etapes.length + " consignes",
+                      "Liaison");
+
+      } else if (ligne.type === "arret") {
+        var ou = /assistance/i.test(chCible.nom) ? "Assistance"
+               : (/regroupement/i.test(chCible.nom) ? "Regroupement" : "Arrêt");
+        element = pas("" + (pointe ? " pas-passe" : ""),
+                      ou + " sur place", Math.round(ligne.secondes / 60) + " min",
+                      "temps imparti entre l'entrée et la sortie", "Arrêt");
+      }
+      if (!element) return;
+
+      // Spéciales et liaisons se déplient : le détail est long, et une
+      // liste de quatre-vingts lignes dépliées ne se parcourt plus.
+      if (ligne.type === "es" || ligne.type === "liaison") {
+        element.corps.style.cursor = "pointer";
+        var tag = element.corps.querySelector(".pas-tag");
+        if (tag) tag.textContent += parcoursOuvert === cle ? "  ▴" : "  ▾";
+        element.corps.addEventListener("click", function () {
+          parcoursOuvert = parcoursOuvert === cle ? null : cle;
+          dessinerParcours();
+        });
+        if (parcoursOuvert === cle) {
+          element.bloc.appendChild(
+            ligne.type === "es" ? detailEs(ligne.es) : detailLiaison(ligne.cle));
+        }
+      }
+      fil.appendChild(element.bloc);
+    });
+
+    zone.appendChild(fil);
+    $("parcours-bilan").innerHTML =
+      nb(kmEs) + " km de spéciales · " + nb(kmLiaison) + " km de liaisons"
+      + (premiere !== null && derniere !== null
+         ? " · " + C.secondesVersHeure(premiere) + " → "
+           + C.secondesVersHeure(derniere) : "")
+      + "<br>Touchez une spéciale ou une liaison pour la déplier.";
+  }
+
+  function detailLiaison(cle) {
+    var brute = LI.liaisons[cle];
+    var zone = document.createElement("div");
+    zone.className = "pas-detail";
+    var table = document.createElement("table");
+    var cumul = 0;
+    brute.etapes.forEach(function (e) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td class='n' style='width:74px;color:var(--faible)'>"
+        + (cumul >= 1000 ? nb(cumul / 1000) + " km" : Math.round(cumul) + " m")
+        + "</td><td>" + e.t + "</td>";
+      cumul += e.d;
+      table.appendChild(tr);
+    });
+    zone.appendChild(table);
+    var n = document.createElement("p");
+    n.className = "note";
+    n.textContent = "Itinéraire calculé sur OpenStreetMap, pas relevé dans "
+      + "le roadbook. En cas de désaccord, le roadbook l'emporte.";
+    zone.appendChild(n);
+    return zone;
+  }
+
+  function detailEs(esId) {
+    var zone = document.createElement("div");
+    zone.className = "pas-detail";
+    var liste = reperesDe(esId);
+    if (!liste.length) {
+      var vide = document.createElement("p");
+      vide.className = "note";
+      vide.textContent = "Aucun repère pour cette spéciale.";
+      zone.appendChild(vide);
+      return zone;
+    }
+    var table = document.createElement("table");
+    liste.forEach(function (r) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td class='n' style='width:74px;color:var(--faible)'>"
+        + nb(r.km) + " km</td><td>" + r.texte
+        + (r.lat ? " <span class='min'>position relevée sur la carte</span>" : "")
+        + "</td>";
+      table.appendChild(tr);
+    });
+    zone.appendChild(table);
+    return zone;
+  }
+
+  [1, 2].forEach(function (n) {
+    $("b-parcours-" + n).addEventListener("click", function () {
+      parcoursEtape = n;
+      parcoursOuvert = null;
+      dessinerParcours();
+    });
+  });
 
   /* ============================================ onglet 2 : régularité */
 

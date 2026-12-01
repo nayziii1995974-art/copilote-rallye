@@ -84,6 +84,22 @@
     heure de pointage, ou autoriser l'avance.</p>
 </section>
 
+<!-- ======================================================= 2. PARCOURS -->
+<section class="page" id="page-parcours">
+  <div class="carte" style="padding:10px 12px;margin-bottom:10px">
+    <div class="pile">
+      <button class="bouton creux petit" data-etape="1" id="b-parcours-1">Étape 1</button>
+      <button class="bouton creux petit" data-etape="2" id="b-parcours-2">Étape 2</button>
+    </div>
+    <p class="note" id="parcours-bilan" style="margin:10px 0 0">—</p>
+  </div>
+  <div id="parcours-liste"></div>
+  <p class="note">Les spéciales viennent de la carte de l'organisation, les
+    liaisons sont calculées sur OpenStreetMap entre ses points. Les heures
+    sont celles de l'onglet Horaire. En cas de désaccord, le roadbook
+    l'emporte.</p>
+</section>
+
 <!-- ===================================================== 2. RÉGULARITÉ -->
 <section class="page" id="page-es">
   <div class="carte" style="padding:10px 12px;margin-bottom:10px">
@@ -327,6 +343,11 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
          stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></svg>
     Horaire</button>
+  <button data-page="parcours">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round" stroke-linejoin="round"><path d="M5 20c0-4 3-5 7-6s7-2 7-6"/>
+    <circle cx="5" cy="20" r="2"/><circle cx="19" cy="6" r="2"/></svg>
+    Parcours</button>
   <button data-page="es">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
          stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-7 4 4"/></svg>

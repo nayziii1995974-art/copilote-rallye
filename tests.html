@@ -395,6 +395,45 @@ verifie("l'avancement s'interpole dans le segment",
 verifie("à côté de la trace, l'avancement reste celui de la projection",
         C.ecartALaTrace(-21.099, 55.405, trace, cum).avancement, 519, 5);
 
+groupe("Le parcours remis bout à bout");
+var chsP = [
+  {id: "CH0", etape: 1, imparti: 0}, {id: "CH0A", etape: 1, imparti: 420},
+  {id: "CH0B", etape: 1, imparti: 1800}, {id: "CH1", etape: 1, imparti: 2400},
+  {id: "CH2", etape: 1, imparti: 1620}, {id: "CH2A", etape: 1, imparti: 3900},
+  {id: "CH6B", etape: 2, imparti: 0}
+];
+var p = C.parcours(chsP, {CH1: "ES1", CH2: "ES2"},
+                   {CH0A: "cine-assistance", CH1: "assistance-panon",
+                    CH2: "panon-tamarins", CH2A: "tamarins-regroupement"});
+verifie("le départ ouvre le parcours, sans rien devant",
+        [p[0].type, p[0].id], ["ch", "CH0"]);
+verifie("puis la liaison, puis le contrôle",
+        [p[1].type, p[1].cle, p[2].type, p[2].id],
+        ["liaison", "cine-assistance", "ch", "CH0A"]);
+// Le point qui compte : entre deux contrôles on roule la spéciale AVANT de
+// prendre la liaison. L'inverse enverrait lire la feuille de route en
+// pleine spéciale.
+var versCh2 = p.map(function (l) { return l.type + ":" + (l.es || l.cle || l.id || ""); })
+               .slice(p.findIndex(function (l) { return l.id === "CH1"; }));
+verifie("après le départ d'ES : la spéciale, la liaison, le contrôle",
+        versCh2.slice(0, 4),
+        ["ch:CH1", "es:ES1", "liaison:panon-tamarins", "ch:CH2"]);
+// Entre la sortie d'assistance et le départ d'ES il y a une route ; entre
+// l'entrée et la sortie, rien d'autre qu'une demi-heure sur place.
+// La liaison dit d'où elle part : c'est ce qui permet de savoir si le
+// temps imparti couvre aussi une spéciale.
+var versPanon = p.filter(function (l) { return l.cle === "panon-tamarins"; })[0];
+verifie("une liaison sait d'où elle vient", [versPanon.depuis, versPanon.vers],
+        ["CH1", "CH2"]);
+var arret = p.filter(function (l) { return l.type === "arret"; });
+verifie("l'assistance apparaît comme un arrêt", arret.length, 1);
+verifie("et dure ce que dit le roadbook", arret[0].secondes, 1800);
+// Un départ d'étape n'est précédé de rien : la nuit n'est pas un arrêt.
+var iEtape2 = p.findIndex(function (l) { return l.id === "CH6B"; });
+verifie("le départ de la seconde étape ne traîne pas d'arrêt derrière lui",
+        p[iEtape2 - 1].type, "ch");
+verifie("sans données, pas de parcours", C.parcours([], {}, {}).length, 0);
+
 groupe("Quelle consigne afficher");
 // Une feuille de route : quatre consignes réparties sur un kilomètre.
 var consignes = [

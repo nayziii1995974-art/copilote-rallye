@@ -18,6 +18,14 @@ trois minutes, et pas davantage. Chaque heure dit si elle est **ferme** (le CH
 précédent est pointé) ou **prévisionnelle**. Tous les temps impartis sont
 modifiables, l'organisation publiant des correctifs jusqu'au dernier moment.
 
+**Parcours.** La journée dans l'ordre où on la roule, et non dans l'ordre
+du roadbook : contrôle, liaison, spéciale, assistance, contrôle. Chaque
+étape se lit d'un trait, avec son heure à droite, ce qui est déjà fait en
+grisé et l'endroit où l'on se trouve en vert. Les liaisons se déplient sur
+leur feuille de route complète, les spéciales sur leurs repères. En tête :
+le total des spéciales, le total des liaisons et l'amplitude horaire de la
+journée.
+
 **Régularité.** Top départ, puis un seul chiffre domine l'écran : l'écart en
 secondes, vert sous une seconde, ambre sous trois, rouge au-delà. En dessous :
 distance réelle et théorique, temps écoulé, vitesse, et la vitesse à tenir sur

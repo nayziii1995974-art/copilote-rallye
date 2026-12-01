@@ -138,6 +138,14 @@
     CH6A: ["cine", "deduit"], CH8A: ["cine", "deduit"]
   };
 
+  // Quelle spéciale part de quel contrôle. Table explicite plutôt que
+  // déduite du numéro : CH6 lance l'ES6, mais CH6A, CH6B, CH6C et CH6D ne
+  // lancent rien, et une règle tirée du numéro finirait par se tromper.
+  var ES_DE_CH = {
+    CH1: "ES1", CH2: "ES2", CH3: "ES3", CH4: "ES4",
+    CH5: "ES5", CH6: "ES6", CH7: "ES7", CH8: "ES8"
+  };
+
   // La liaison qui mène À ce contrôle. Les neuf routes se répètent : on
   // emprunte trois fois assistance → Montée Panon, deux fois assistance →
   // Notre-Dame. Les contrôles absents de cette table sont au même endroit
@@ -160,12 +168,13 @@
 
   racine.Donnees = {
     LIAISON_VERS_CH: LIAISON_VERS_CH,
+    ES_DE_CH: ES_DE_CH,
     TRACE_DE_ES: TRACE_DE_ES,
     LIEU_DE_CH: LIEU_DE_CH,
     // Affichée dans Réglages. Sans numéro visible, impossible de savoir si
     // le téléphone tourne sur la version corrigée ou sur celle d'avant :
     // un service worker sert son cache sans rien dire.
-    version: "13",
+    version: "14",
     rallye: "Rallye National BMW-ADA — Rallye Lé Bel",
     dates: "5 et 6 décembre 2026 · La Réunion",
     CH: CH, ES: ES, REPERES: REPERES,

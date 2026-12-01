@@ -423,6 +423,43 @@
     };
   }
 
+  /* ---------------------------------------------------------- parcours */
+
+  /**
+   * Le rallye remis bout à bout : liaison, spéciale, arrêt, contrôle.
+   *
+   * Le roadbook se lit par contrôles horaires, parce que ce sont eux qui
+   * donnent les pénalités. Mais ce n'est pas ainsi qu'on roule : entre deux
+   * contrôles il y a une route, parfois une spéciale, parfois une demi-heure
+   * d'assistance. Cette fonction rétablit l'ordre réel des choses.
+   *
+   * La règle tient en une phrase : avant chaque contrôle viennent, dans cet
+   * ordre, la spéciale partie du contrôle précédent (s'il en lançait une),
+   * puis la liaison qui mène à celui-ci. Faute de l'une et de l'autre, le
+   * temps imparti est du temps passé sur place — assistance, regroupement.
+   */
+  function parcours(chs, esDeCh, liaisonVersCh) {
+    var lignes = [];
+    (chs || []).forEach(function (ch, i) {
+      var precedent = i > 0 ? chs[i - 1] : null;
+      var es = precedent && esDeCh ? esDeCh[precedent.id] : null;
+      var liaison = liaisonVersCh ? liaisonVersCh[ch.id] : null;
+      if (es) lignes.push({type: "es", es: es, depuis: precedent.id, vers: ch.id});
+      if (liaison) {
+        lignes.push({type: "liaison", cle: liaison, vers: ch.id,
+                     depuis: precedent ? precedent.id : null});
+      }
+      // Ni route ni spéciale, et pourtant du temps imparti : on attend.
+      if (!es && !liaison && precedent && ch.imparti > 0
+          && precedent.etape === ch.etape) {
+        lignes.push({type: "arret", secondes: ch.imparti,
+                     depuis: precedent.id, vers: ch.id});
+      }
+      lignes.push({type: "ch", id: ch.id, etape: ch.etape});
+    });
+    return lignes;
+  }
+
   /* ------------------------------------------------------------ repères */
 
   /**
@@ -463,6 +500,7 @@
     consigneCourante: consigneCourante, cadrer: cadrer,
     pasGps: pasGps,
     repereAVenir: repereAVenir,
+    parcours: parcours,
     FILTRE: FILTRE
   };
 
