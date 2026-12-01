@@ -395,6 +395,37 @@ verifie("l'avancement s'interpole dans le segment",
 verifie("à côté de la trace, l'avancement reste celui de la projection",
         C.ecartALaTrace(-21.099, 55.405, trace, cum).avancement, 519, 5);
 
+groupe("Quelle consigne afficher");
+// Une feuille de route : quatre consignes réparties sur un kilomètre.
+var consignes = [
+  {texte: "Tout droit", avancement: 0},
+  {texte: "À droite", avancement: 300},
+  {texte: "À gauche", avancement: 700},
+  {texte: "Arrivée", avancement: 1000}
+];
+verifie("au départ, la consigne de départ",
+        C.consigneCourante(consignes, 0), 0);
+verifie("à 100 m, le carrefour à 300",
+        C.consigneCourante(consignes, 100), 1);
+// Le point qui compte vraiment : dans le carrefour. À 300 m pile, et même
+// vingt mètres après, la consigne doit rester affichée — c'est là qu'on
+// la relit, volant en main.
+verifie("au carrefour, la consigne tient", C.consigneCourante(consignes, 300), 1);
+verifie("vingt mètres après, elle tient encore",
+        C.consigneCourante(consignes, 320), 1);
+verifie("trente mètres après, on passe à la suivante",
+        C.consigneCourante(consignes, 330), 2);
+// Passé le dernier carrefour, il reste l'arrivée à annoncer : la consigne
+// ne doit jamais s'effacer.
+verifie("après tout, la dernière reste",
+        C.consigneCourante(consignes, 5000), 3);
+// Sans tolérance, la consigne s'efface dès le carrefour franchi : c'est
+// précisément ce que les vingt-cinq mètres évitent.
+verifie("sans tolérance, elle s'efface au carrefour",
+        C.consigneCourante(consignes, 310, 0), 2);
+verifie("sans consigne, pas d'index négatif",
+        C.consigneCourante([], 100), 0);
+
 groupe("Cadrage de la trace");
 // Une trace en diagonale : elle s'étend dans les deux sens, comme une vraie.
 var diagonale = [];

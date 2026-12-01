@@ -365,6 +365,26 @@
   }
 
   /**
+   * Quelle consigne donner, étant donné l'avancement sur la liaison.
+   *
+   * La consigne affichée est la première qui n'est pas franchement
+   * derrière nous. Les vingt-cinq mètres de tolérance la maintiennent
+   * affichée *pendant* le virage : sans eux, elle disparaît à l'instant
+   * où l'on arrive au carrefour, c'est-à-dire au moment précis où le
+   * copilote la relit. Vingt-cinq mètres, c'est une seconde à 90 km/h.
+   *
+   * La dernière consigne ne s'efface jamais : passé le dernier carrefour,
+   * il reste l'arrivée à annoncer.
+   */
+  function consigneCourante(etapes, avancement, tolerance) {
+    var t = tolerance === undefined ? 25 : tolerance;
+    for (var i = 0; i < (etapes || []).length; i++) {
+      if (etapes[i].avancement > avancement - t) return i;
+    }
+    return Math.max(0, (etapes || []).length - 1);
+  }
+
+  /**
    * De quoi dessiner une trace sur une toile : l'échelle et le décalage.
    *
    * Les longitudes sont resserrées par le cosinus de la latitude, faute de
@@ -439,7 +459,8 @@
     moyenneAu: moyenneAu,
     haversine: haversine,
     cap: cap, nomDuCap: nomDuCap, versPlan: versPlan,
-    ecartALaTrace: ecartALaTrace, cumulsTrace: cumulsTrace, cadrer: cadrer,
+    ecartALaTrace: ecartALaTrace, cumulsTrace: cumulsTrace,
+    consigneCourante: consigneCourante, cadrer: cadrer,
     pasGps: pasGps,
     repereAVenir: repereAVenir,
     FILTRE: FILTRE

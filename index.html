@@ -159,12 +159,28 @@
 
   <div class="carte" id="bloc-liaison" hidden
        style="border-color:#2d4a2f;background:#101c12">
-    <span class="etiq">Liaison · prochaine consigne</span>
+    <span class="etiq" id="liaison-etiq">Liaison · prochaine consigne</span>
     <div style="font-size:27px;font-weight:750;letter-spacing:-.02em;
          margin:8px 0 2px" id="consigne">—</div>
     <div style="font-size:20px;font-weight:700;color:var(--vert)"
          id="consigne-distance">—</div>
     <div class="note" style="margin:10px 0 0" id="consigne-suivante"></div>
+
+    <!-- Feuilleter les consignes à la main. Un carrefour manqué, un doute
+         sur celle d'avant : il faut pouvoir revenir en arrière sans perdre
+         le suivi, que le bouton « Revenir au suivi » rétablit d'un geste. -->
+    <div style="display:flex;align-items:center;gap:8px;margin:12px 0 0">
+      <button class="bouton creux" id="b-consigne-avant"
+              style="flex:0 0 72px;padding:14px 0;font-size:22px"
+              aria-label="Consigne précédente">◀</button>
+      <div style="flex:1;text-align:center" class="note" id="consigne-rang">—</div>
+      <button class="bouton creux" id="b-consigne-apres"
+              style="flex:0 0 72px;padding:14px 0;font-size:22px"
+              aria-label="Consigne suivante">▶</button>
+    </div>
+    <button class="bouton petit" id="b-consigne-suivi" hidden
+            style="margin:8px 0 0;width:100%">↺ Revenir au suivi</button>
+
     <div class="note" id="liaison-resume" style="margin:8px 0 0"></div>
     <button class="bouton creux petit" id="b-feuille-route"
             style="margin:12px 0 0">Voir toute la feuille de route</button>

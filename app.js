@@ -931,13 +931,22 @@
              liaison ? "✦" : "A");
       // Les carrefours de la liaison, pour voir d'avance où ça tourne.
       if (liaison) {
+        var montre = (consigneMontree && consigneMontree.cle === liaison.l.cle)
+          ? consigneMontree.avancement : null;
         liaison.l.etapes.forEach(function (e, i) {
-          if (i === 0 || i === liaison.l.etapes.length - 1) return;
+          var ici = montre !== null && Math.abs(e.avancement - montre) < 1;
+          if (!ici && (i === 0 || i === liaison.l.etapes.length - 1)) return;
           var p = cheminVers(liaison.l, e.avancement);
           if (!p) return;
           var q = cadre.versToile(p.lat, p.lon);
-          ctx.fillStyle = "#f0a32a";
-          ctx.beginPath(); ctx.arc(q.x, q.y, 5, 0, Math.PI * 2); ctx.fill();
+          // La consigne affichée porte un anneau : en feuilletant la liste,
+          // on voit où se trouve le carrefour qu'on est en train de lire.
+          if (ici) {
+            ctx.strokeStyle = "#28d17c"; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(q.x, q.y, 13, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.fillStyle = ici ? "#28d17c" : "#f0a32a";
+          ctx.beginPath(); ctx.arc(q.x, q.y, ici ? 7 : 5, 0, Math.PI * 2); ctx.fill();
         });
       }
     }
@@ -1026,11 +1035,54 @@
     return {l: cacheLiaison[cle], ch: p.ch};
   }
 
+  /* Feuilleter la feuille de route à la main.
+   *
+   * Le suivi automatique affiche la consigne qui vient, et c'est ce qu'on
+   * veut neuf fois sur dix. Mais un carrefour manqué, un doute sur la
+   * consigne d'avant, un copilote qui veut lire deux virages en avance :
+   * il faut pouvoir se déplacer dans la liste sans perdre le fil.
+   *
+   * La lecture à la main est donc un *détour*, jamais un mode : elle ne
+   * touche pas au suivi, elle ne survit pas au changement de liaison, et
+   * un bouton bien visible y met fin. Elle n'est pas enregistrée non plus —
+   * au prochain démarrage, c'est le suivi qui reprend, lui qui a raison. */
+  var lectureLiaison = null;   // {cle, index} ou null quand le suivi mène
+  var consigneMontree = null;  // ce que la carte doit mettre en avant
+
+  /** L'index de la consigne affichée, suivi ou lecture à la main confondus. */
+  function indexConsigne(l, avancement) {
+    var auto = C.consigneCourante(l.etapes, avancement);
+    if (!lectureLiaison || lectureLiaison.cle !== l.cle) return auto;
+    return Math.max(0, Math.min(l.etapes.length - 1, lectureLiaison.index));
+  }
+
+  function feuilleter(delta) {
+    var courante = liaisonCourante();
+    if (!courante || !positionCourante) return;
+    var l = courante.l;
+    var sur = C.ecartALaTrace(positionCourante.lat, positionCourante.lon,
+                              l.trace, l.cumuls);
+    var index = indexConsigne(l, sur ? sur.avancement : 0) + delta;
+    if (index < 0 || index > l.etapes.length - 1) return;
+    lectureLiaison = {cle: l.cle, index: index};
+    rendreLiaison();
+    dessinerCarte();
+    if (!$("feuille-route").hidden) remplirFeuilleRoute();
+  }
+
+  function reprendreLeSuivi() {
+    lectureLiaison = null;
+    rendreLiaison();
+    dessinerCarte();
+    if (!$("feuille-route").hidden) remplirFeuilleRoute();
+  }
+
   function rendreLiaison() {
     var bloc = $("bloc-liaison");
     var courante = liaisonCourante();
     if (!courante || !positionCourante) {
       bloc.hidden = true;
+      consigneMontree = null;
       return courante ? courante.l : null;
     }
     bloc.hidden = false;
@@ -1038,25 +1090,31 @@
     var sur = C.ecartALaTrace(positionCourante.lat, positionCourante.lon,
                               l.trace, l.cumuls);
 
-    var suivante = null, apres = null;
-    for (var i = 0; i < l.etapes.length; i++) {
-      // 25 m de tolérance : sans elle, la consigne saute à la suivante
-      // juste avant le carrefour, au moment précis où on en a besoin.
-      if (l.etapes[i].avancement > sur.avancement + 25) {
-        suivante = l.etapes[i];
-        apres = l.etapes[i + 1] || null;
-        break;
-      }
-    }
-    if (!suivante) {
-      suivante = l.etapes[l.etapes.length - 1];
-      apres = null;
-    }
-    var reste = Math.max(0, suivante.avancement - sur.avancement);
-    $("consigne").textContent = suivante.texte;
-    $("consigne-distance").textContent = reste >= 1000
-      ? "dans " + nb(reste / 1000) + " km" : "dans " + Math.round(reste / 10) * 10 + " m";
+    var index = indexConsigne(l, sur.avancement);
+    var aLaMain = !!(lectureLiaison && lectureLiaison.cle === l.cle);
+    var montree = l.etapes[index];
+    var apres = l.etapes[index + 1] || null;
+
+    var ecart = montree.avancement - sur.avancement;
+    $("consigne").textContent = montree.texte;
+    // Une consigne déjà passée doit le dire. « dans 0 m » sur un carrefour
+    // laissé derrière soi est le genre de phrase qui fait faire demi-tour.
+    $("consigne-distance").textContent =
+      ecart < -25 ? "passée · " + distanceCourte(-ecart) + " en arrière"
+      // Dans les trente derniers mètres, un nombre ne sert plus à rien :
+      // le carrefour est là, sous le capot.
+      : ecart < 30 ? "maintenant"
+      : "dans " + distanceCourte(ecart);
     $("consigne-suivante").textContent = apres ? "puis : " + apres.texte : "";
+    $("consigne-rang").textContent =
+      "consigne " + (index + 1) + " / " + l.etapes.length;
+    $("liaison-etiq").textContent = aLaMain
+      ? "Liaison · lecture à la main" : "Liaison · prochaine consigne";
+    bloc.style.borderColor = aLaMain ? "#4a4326" : "#2d4a2f";
+    $("b-consigne-avant").disabled = index === 0;
+    $("b-consigne-apres").disabled = index === l.etapes.length - 1;
+    $("b-consigne-suivi").hidden = !aLaMain;
+
     var restant = Math.max(0, sur.total - sur.avancement);
     $("liaison-resume").textContent =
       courante.ch.id + " · " + nb(restant / 1000) + " km restants sur "
@@ -1064,39 +1122,73 @@
       + l.brute.imparti + " min au roadbook"
       + (sur.metres > 120 ? " · VOUS ÊTES À " + Math.round(sur.metres)
                             + " M DE L'ITINÉRAIRE" : "");
+    consigneMontree = {cle: l.cle, avancement: montree.avancement};
     return l;
   }
 
-  $("b-feuille-route").addEventListener("click", function () {
+  /** Une distance courte, lisible d'un coup d'œil : 320 m, puis 1,4 km. */
+  function distanceCourte(metres) {
+    return metres >= 1000 ? nb(metres / 1000) + " km"
+                          : Math.round(metres / 10) * 10 + " m";
+  }
+
+  function remplirFeuilleRoute() {
     var zone = $("feuille-route");
-    zone.hidden = !zone.hidden;
-    if (zone.hidden) return;
     var courante = liaisonCourante();
     vider(zone);
     if (!courante) return;
+    var l = courante.l;
+    var sur = positionCourante
+      ? C.ecartALaTrace(positionCourante.lat, positionCourante.lon,
+                        l.trace, l.cumuls) : null;
+    var index = sur ? indexConsigne(l, sur.avancement) : -1;
+
     var table = document.createElement("table");
-    courante.l.etapes.forEach(function (e) {
+    l.etapes.forEach(function (e, i) {
       var tr = document.createElement("tr");
+      tr.className = "touchable" + (i === index ? " consigne-ici" : "")
+        + (sur && e.avancement < sur.avancement - 25 ? " fait" : "");
       tr.innerHTML = "<td class='n' style='width:78px;color:var(--faible)'>"
-        + (e.avancement >= 1000 ? nb(e.avancement / 1000) + " km"
-                                : Math.round(e.avancement) + " m")
+        + distanceCourte(e.avancement)
         + "</td><td>" + e.texte + "</td>";
+      // Toucher une ligne, c'est y revenir : le geste le plus direct pour
+      // relire une consigne passée sans compter les appuis sur une flèche.
+      tr.addEventListener("click", function () {
+        lectureLiaison = {cle: l.cle, index: i};
+        rendreLiaison();
+        dessinerCarte();
+        remplirFeuilleRoute();
+      });
       table.appendChild(tr);
     });
     zone.appendChild(table);
     var note = document.createElement("p");
     note.className = "note";
-    note.textContent = "Itinéraire calculé sur OpenStreetMap entre les points "
-      + "de la carte de l'organisation, pas relevé dans le roadbook. En cas "
-      + "de désaccord, le roadbook l'emporte : il porte les fermetures et "
-      + "les consignes du jour.";
+    note.textContent = "Touchez une ligne pour y revenir. Itinéraire calculé "
+      + "sur OpenStreetMap entre les points de la carte de l'organisation, "
+      + "pas relevé dans le roadbook. En cas de désaccord, le roadbook "
+      + "l'emporte : il porte les fermetures et les consignes du jour.";
     zone.appendChild(note);
+  }
+
+  $("b-feuille-route").addEventListener("click", function () {
+    var zone = $("feuille-route");
+    zone.hidden = !zone.hidden;
+    $("b-feuille-route").textContent = zone.hidden
+      ? "Voir toute la feuille de route" : "Masquer la feuille de route";
+    if (!zone.hidden) remplirFeuilleRoute();
   });
 
+  $("b-consigne-avant").addEventListener("click", function () { feuilleter(-1); });
+  $("b-consigne-apres").addEventListener("click", function () { feuilleter(1); });
+  $("b-consigne-suivi").addEventListener("click", reprendreLeSuivi);
+
   function rendreCarte() {
+    // La liaison d'abord : c'est elle qui fixe la consigne affichée, et la
+    // carte la met en avant.
+    rendreLiaison();
     var vue = dessinerCarte();
     var esId = vue ? vue.esId : esAffichee();
-    rendreLiaison();
 
     // --- cap vers le prochain point
     var p = prochainCh();

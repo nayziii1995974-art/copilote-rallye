@@ -86,6 +86,15 @@ ne tomberait pas juste neuf fois de suite.
 | Notre-Dame → regroupement | 21,7 km / 21 min | 45 min | 24 min |
 | Notre-Dame → Ciné Grand Sud | 20,2 km / 19 min | 45 min | 26 min |
 
+**Les consignes se feuillettent.** Le suivi affiche celle qui vient, mais
+deux flèches permettent de parcourir la liste entière, en avant comme en
+arrière, et la feuille de route complète s'ouvre d'un bouton : toucher une
+ligne y revient. Une consigne laissée derrière soi le dit — « passée,
+130 m en arrière » —, la carte entoure de vert le carrefour qu'on est en
+train de lire, et un bouton bien visible rend la main au suivi. La lecture
+à la main est un détour, jamais un mode : elle ne survit ni au changement
+de liaison ni au redémarrage.
+
 **Ce n'est pas le roadbook.** C'est le chemin le plus court sur la carte
 routière, pas l'itinéraire prescrit. Les deux coïncident souvent, pas
 toujours. En cas de désaccord, **le roadbook l'emporte** : il porte les
