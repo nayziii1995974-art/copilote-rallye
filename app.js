@@ -889,7 +889,11 @@
     ctx.fillStyle = "#0d1217"; ctx.fillRect(0, 0, L, H);
 
     var esId = esAffichee();
-    var trace = traceDe(esId);
+    var liaison = (!etat.course && $("choix-trace").value === "auto")
+      ? liaisonCourante() : null;
+    // Sur une liaison, c'est la route qui intéresse, pas la spéciale qu'on
+    // n'a pas encore atteinte.
+    var trace = liaison ? liaison.l.trace : traceDe(esId);
     // On ne cadre sur la position que si elle est près du tracé. Sinon —
     // au parc d'assistance, à dix kilomètres — le tracé se réduirait à un
     // gribouillis dans un coin, et la carte ne servirait plus à rien.
@@ -922,12 +926,24 @@
       });
       ctx.stroke();
 
-      marque(ctx, cadre, trace[0], "#28d17c", "D");
-      marque(ctx, cadre, trace[trace.length - 1], "#ff5545", "A");
+      marque(ctx, cadre, trace[0], "#28d17c", liaison ? "•" : "D");
+      marque(ctx, cadre, trace[trace.length - 1], "#ff5545",
+             liaison ? "✦" : "A");
+      // Les carrefours de la liaison, pour voir d'avance où ça tourne.
+      if (liaison) {
+        liaison.l.etapes.forEach(function (e, i) {
+          if (i === 0 || i === liaison.l.etapes.length - 1) return;
+          var p = cheminVers(liaison.l, e.avancement);
+          if (!p) return;
+          var q = cadre.versToile(p.lat, p.lon);
+          ctx.fillStyle = "#f0a32a";
+          ctx.beginPath(); ctx.arc(q.x, q.y, 5, 0, Math.PI * 2); ctx.fill();
+        });
+      }
     }
 
     // Les repères de cette ES qui portent une position.
-    reperesDe(esId).forEach(function (r) {
+    (liaison ? [] : reperesDe(esId)).forEach(function (r) {
       if (r.lat === null || r.lat === undefined) return;
       marque(ctx, cadre, r, "#f0a32a", "!");
     });
@@ -966,6 +982,14 @@
     return {cadre: cadre, trace: trace, esId: esId, loin: loin};
   }
 
+  /** Le point de la trace situé à `metres` du départ. */
+  function cheminVers(l, metres) {
+    for (var i = 1; i < l.cumuls.length; i++) {
+      if (l.cumuls[i] >= metres) return l.trace[i];
+    }
+    return l.trace[l.trace.length - 1];
+  }
+
   function marque(ctx, cadre, point, couleur, lettre) {
     var q = cadre.versToile(point.lat, point.lon);
     ctx.fillStyle = couleur;
@@ -976,9 +1000,103 @@
     ctx.fillText(lettre, q.x, q.y + 1);
   }
 
+  var LI = (typeof Liaisons !== "undefined") ? Liaisons : {liaisons: {}};
+  var cacheLiaison = {};
+
+  /** La liaison en cours : celle qui mène au prochain contrôle. */
+  function liaisonCourante() {
+    if (etat.course) return null;            // on est dans une spéciale
+    var p = prochainCh();
+    if (!p) return null;
+    var cle = D.LIAISON_VERS_CH[p.ch.id];
+    var brute = cle ? LI.liaisons[cle] : null;
+    if (!brute) return null;
+    if (!cacheLiaison[cle]) {
+      var trace = brute.trace.map(function (c) { return {lat: c[0], lon: c[1]}; });
+      var cumuls = C.cumulsTrace(trace);
+      // Chaque consigne est rapportée à son avancement sur la trace : c'est
+      // ainsi qu'on sait laquelle vient, et dans combien de mètres.
+      var etapes = brute.etapes.map(function (e) {
+        var sur = C.ecartALaTrace(e.lat, e.lon, trace, cumuls);
+        return {texte: e.t, metres: e.d, avancement: sur ? sur.avancement : 0};
+      }).sort(function (a, b) { return a.avancement - b.avancement; });
+      cacheLiaison[cle] = {cle: cle, brute: brute, trace: trace,
+                           cumuls: cumuls, etapes: etapes};
+    }
+    return {l: cacheLiaison[cle], ch: p.ch};
+  }
+
+  function rendreLiaison() {
+    var bloc = $("bloc-liaison");
+    var courante = liaisonCourante();
+    if (!courante || !positionCourante) {
+      bloc.hidden = true;
+      return courante ? courante.l : null;
+    }
+    bloc.hidden = false;
+    var l = courante.l;
+    var sur = C.ecartALaTrace(positionCourante.lat, positionCourante.lon,
+                              l.trace, l.cumuls);
+
+    var suivante = null, apres = null;
+    for (var i = 0; i < l.etapes.length; i++) {
+      // 25 m de tolérance : sans elle, la consigne saute à la suivante
+      // juste avant le carrefour, au moment précis où on en a besoin.
+      if (l.etapes[i].avancement > sur.avancement + 25) {
+        suivante = l.etapes[i];
+        apres = l.etapes[i + 1] || null;
+        break;
+      }
+    }
+    if (!suivante) {
+      suivante = l.etapes[l.etapes.length - 1];
+      apres = null;
+    }
+    var reste = Math.max(0, suivante.avancement - sur.avancement);
+    $("consigne").textContent = suivante.texte;
+    $("consigne-distance").textContent = reste >= 1000
+      ? "dans " + nb(reste / 1000) + " km" : "dans " + Math.round(reste / 10) * 10 + " m";
+    $("consigne-suivante").textContent = apres ? "puis : " + apres.texte : "";
+    var restant = Math.max(0, sur.total - sur.avancement);
+    $("liaison-resume").textContent =
+      courante.ch.id + " · " + nb(restant / 1000) + " km restants sur "
+      + nb(l.brute.km) + " · " + l.brute.minutes + " min au calcul, "
+      + l.brute.imparti + " min au roadbook"
+      + (sur.metres > 120 ? " · VOUS ÊTES À " + Math.round(sur.metres)
+                            + " M DE L'ITINÉRAIRE" : "");
+    return l;
+  }
+
+  $("b-feuille-route").addEventListener("click", function () {
+    var zone = $("feuille-route");
+    zone.hidden = !zone.hidden;
+    if (zone.hidden) return;
+    var courante = liaisonCourante();
+    vider(zone);
+    if (!courante) return;
+    var table = document.createElement("table");
+    courante.l.etapes.forEach(function (e) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td class='n' style='width:78px;color:var(--faible)'>"
+        + (e.avancement >= 1000 ? nb(e.avancement / 1000) + " km"
+                                : Math.round(e.avancement) + " m")
+        + "</td><td>" + e.texte + "</td>";
+      table.appendChild(tr);
+    });
+    zone.appendChild(table);
+    var note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "Itinéraire calculé sur OpenStreetMap entre les points "
+      + "de la carte de l'organisation, pas relevé dans le roadbook. En cas "
+      + "de désaccord, le roadbook l'emporte : il porte les fermetures et "
+      + "les consignes du jour.";
+    zone.appendChild(note);
+  });
+
   function rendreCarte() {
     var vue = dessinerCarte();
     var esId = vue ? vue.esId : esAffichee();
+    rendreLiaison();
 
     // --- cap vers le prochain point
     var p = prochainCh();

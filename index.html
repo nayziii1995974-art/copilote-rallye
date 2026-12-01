@@ -157,6 +157,20 @@
   <canvas id="toile-carte" width="760" height="760"></canvas>
   <p class="note" id="carte-echelle" style="text-align:center;margin:6px 0 12px"></p>
 
+  <div class="carte" id="bloc-liaison" hidden
+       style="border-color:#2d4a2f;background:#101c12">
+    <span class="etiq">Liaison · prochaine consigne</span>
+    <div style="font-size:27px;font-weight:750;letter-spacing:-.02em;
+         margin:8px 0 2px" id="consigne">—</div>
+    <div style="font-size:20px;font-weight:700;color:var(--vert)"
+         id="consigne-distance">—</div>
+    <div class="note" style="margin:10px 0 0" id="consigne-suivante"></div>
+    <div class="note" id="liaison-resume" style="margin:8px 0 0"></div>
+    <button class="bouton creux petit" id="b-feuille-route"
+            style="margin:12px 0 0">Voir toute la feuille de route</button>
+    <div id="feuille-route" hidden style="margin-top:10px"></div>
+  </div>
+
   <div class="carte" id="bloc-cap">
     <span class="etiq">Prochain point</span>
     <div style="display:flex;align-items:center;gap:16px;margin-top:8px">
@@ -325,6 +339,7 @@
 
 <script src="calculs.js"></script>
 <script src="parcours.js"></script>
+<script src="liaisons.js"></script>
 <script src="donnees.js"></script>
 <!-- Mode répétition : seulement si l'adresse porte « ?simulation ». Le
      document.write garantit que le faux GPS est en place avant app.js, ce

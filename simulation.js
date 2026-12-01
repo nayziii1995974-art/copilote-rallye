@@ -12,9 +12,18 @@
 (function () {
   "use strict";
 
-  // Départ de la Montée Panon, pour que la carte et l'écart à la trace
-  // aient un sens pendant la répétition.
-  var lat = -21.122277, lon = 55.268291;
+  // Départ au Ciné Grand Sud, comme le vrai rallye : la répétition
+  // commence donc par la première liaison, et non au milieu d'une spéciale.
+  // « ?simulation=panon » part du pied de la Montée Panon.
+  var DEPARTS = {
+    cine: [-21.3058294, 55.4254916],
+    panon: [-21.122277, 55.268291],
+    tamarins: [-21.101493, 55.308004],
+    ndp: [-21.235392, 55.580801]
+  };
+  var ou = (/simulation=(\w+)/.exec(location.search) || [])[1];
+  var depart = DEPARTS[ou] || DEPARTS.cine;
+  var lat = depart[0], lon = depart[1];
   var parcouruM = 0, vitesseKmh = 50, roule = false, t = Date.now();
   var rappel = null;
 

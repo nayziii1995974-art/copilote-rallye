@@ -19,6 +19,7 @@
 <div id="bilan" class="bilan">…</div><div id="sortie"></div>
 <script src="calculs.js"></script>
 <script src="parcours.js"></script>
+<script src="liaisons.js"></script>
 <script>
 var C = Calculs, passes = 0, echoues = 0, sortie = document.getElementById("sortie");
 
@@ -376,6 +377,23 @@ verifie("au milieu d'un long segment, l'écart reste nul",
 vrai("une trace vide ne donne pas de réponse", C.ecartALaTrace(-21.1, 55.4, []) === null);
 verifie("une trace d'un seul point se compare à lui",
         C.ecartALaTrace(-21.1, 55.401, [{lat:-21.1, lon:55.4}]).metres, 103.8, 3);
+
+groupe("Avancement sur la trace");
+// La trace fait 10 segments de ~103,8 m, soit 1 038 m.
+var cum = C.cumulsTrace(trace);
+verifie("longueur cumulée", cum[cum.length - 1], 1038, 5);
+verifie("au départ, rien derrière nous",
+        C.ecartALaTrace(-21.1, 55.4, trace, cum).avancement, 0, 1);
+verifie("à mi-parcours, la moitié",
+        C.ecartALaTrace(-21.1, 55.405, trace, cum).avancement, 519, 5);
+verifie("à l'arrivée, tout",
+        C.ecartALaTrace(-21.1, 55.41, trace, cum).avancement, 1038, 5);
+// Le point qui compte pour les consignes : au milieu d'un segment,
+// l'avancement doit être interpolé, pas arrondi au sommet précédent.
+verifie("l'avancement s'interpole dans le segment",
+        C.ecartALaTrace(-21.1, 55.4005, trace, cum).avancement, 51.9, 3);
+verifie("à côté de la trace, l'avancement reste celui de la projection",
+        C.ecartALaTrace(-21.099, 55.405, trace, cum).avancement, 519, 5);
 
 groupe("Cadrage de la trace");
 // Une trace en diagonale : elle s'étend dans les deux sens, comme une vraie.

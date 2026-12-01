@@ -24,6 +24,15 @@ if [[ "$PUBLIE" == "1" ]]; then
 fi
 
 tmux kill-session -t "$SESSION" 2>/dev/null || true
+
+# Le port ne se libere pas a l'instant ou le processus meurt. Relier tout de
+# suite echoue une fois sur deux, et le script rendait alors « HTTP 000 »
+# sans que rien n'explique pourquoi.
+for _ in $(seq 1 15); do
+  ss -tln 2>/dev/null | grep -q ":${PORT}\b" || break
+  sleep 1
+done
+
 tmux new -d -s "$SESSION" \
   "cd $RACINE && python3 -m http.server $PORT --bind $HOTE"
 

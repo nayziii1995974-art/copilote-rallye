@@ -127,23 +127,45 @@
 
     CH2A: ["Parc regroupement", "deduit"], CH2B: ["Parc regroupement", "deduit"],
     CH4A: ["Parc regroupement", "deduit"], CH4B: ["Parc regroupement", "deduit"],
-    CH7A: ["Parc regroupement", "deduit"], CH7B: ["Parc regroupement", "deduit"]
+    CH7A: ["Parc regroupement", "deduit"], CH7B: ["Parc regroupement", "deduit"],
 
-    // CH0 et CH6B (départ Ciné Grand Sud), CH6A et CH8A (arrivée d'étape)
-    // ne figurent pas sur la carte. Le « Parc fermé » qu'elle porte est à
-    // 1,4 km du parc d'assistance, alors que le roadbook accorde sept
-    // minutes entre le départ et l'entrée en assistance : ce n'est
-    // probablement pas le même endroit, et deviner enverrait l'équipage
-    // ailleurs. On laisse vide.
+    // Ciné Grand Sud ne figure pas sur la carte de l'organisation, mais
+    // OpenStreetMap le place à 101 m du « Parc fermé » qu'elle porte :
+    // c'est le même site. Le recoupement tient : la route calculée de là
+    // au parc d'assistance fait 2 km en trois minutes, et le roadbook en
+    // accorde sept. Mon doute initial était infondé.
+    CH0:  ["cine", "deduit"], CH6B: ["cine", "deduit"],
+    CH6A: ["cine", "deduit"], CH8A: ["cine", "deduit"]
+  };
+
+  // La liaison qui mène À ce contrôle. Les neuf routes se répètent : on
+  // emprunte trois fois assistance → Montée Panon, deux fois assistance →
+  // Notre-Dame. Les contrôles absents de cette table sont au même endroit
+  // que le précédent — entrée et sortie d'un même parc — et n'ont donc pas
+  // de route entre eux.
+  var LIAISON_VERS_CH = {
+    CH0A: "cine-assistance",         CH6C: "cine-assistance",
+    CH1:  "assistance-panon",        CH3:  "assistance-panon",
+    CH5:  "assistance-panon",
+    CH2:  "panon-tamarins",          CH4:  "panon-tamarins",
+    CH6:  "panon-tamarins",
+    CH2A: "tamarins-regroupement",   CH4A: "tamarins-regroupement",
+    CH2C: "regroupement-assistance", CH4C: "regroupement-assistance",
+    CH7C: "regroupement-assistance",
+    CH6A: "tamarins-cine",
+    CH7:  "assistance-ndp",          CH8:  "assistance-ndp",
+    CH7A: "ndp-regroupement",
+    CH8A: "ndp-cine"
   };
 
   racine.Donnees = {
+    LIAISON_VERS_CH: LIAISON_VERS_CH,
     TRACE_DE_ES: TRACE_DE_ES,
     LIEU_DE_CH: LIEU_DE_CH,
     // Affichée dans Réglages. Sans numéro visible, impossible de savoir si
     // le téléphone tourne sur la version corrigée ou sur celle d'avant :
     // un service worker sert son cache sans rien dire.
-    version: "10",
+    version: "12",
     rallye: "Rallye National BMW-ADA — Rallye Lé Bel",
     dates: "5 et 6 décembre 2026 · La Réunion",
     CH: CH, ES: ES, REPERES: REPERES,

@@ -9,10 +9,10 @@
  * ouvert l'application garderait l'ancienne, et la correction publiée la
  * veille du rallye ne lui parviendrait jamais.
  */
-var VERSION = "copilote-v10";
+var VERSION = "copilote-v12";
 var FICHIERS = [
   "./", "./index.html", "./style.css",
-  "./calculs.js", "./parcours.js", "./donnees.js", "./app.js", "./simulation.js",
+  "./calculs.js", "./parcours.js", "./liaisons.js", "./donnees.js", "./app.js", "./simulation.js",
   "./manifest.json", "./icone-192.png", "./icone-512.png"
 ];
 

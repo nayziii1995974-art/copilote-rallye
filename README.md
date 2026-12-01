@@ -60,16 +60,42 @@ Les 230 mètres de la seconde chicane ne sont pas tranchés : l'annonce se
 déclenche sur la **position**, pas sur le compteur. Une coordonnée ne dérive
 pas, un odomètre si.
 
-**Ce que la carte ne donne pas : les liaisons.** Elle porte les points, pas
-les routes entre eux. L'application sait donc dire « CH2A à 4,2 km, cap
-nord-est » ; elle ne sait pas dire « au stop à droite ». Pour cela, le
-roadbook, et lui seul.
+**Les liaisons, elles, ont été calculées.** La carte porte les points, pas
+les routes entre eux : les neuf itinéraires distincts ont donc été calculés
+par OSRM sur OpenStreetMap, entre ces points, puis figés dans
+`liaisons.js` — l'application ne demande rien au réseau.
 
-Quatre contrôles n'y figurent pas non plus : **CH0 et CH6B** (départ Ciné
-Grand Sud), **CH6A et CH8A** (arrivée d'étape). Le « Parc fermé » de la carte
-est à 1,4 km du parc d'assistance alors que le roadbook accorde sept minutes
-entre le départ et l'entrée en assistance : ce n'est probablement pas le même
-endroit, et deviner enverrait l'équipage ailleurs. Ces points restent vides.
+Chacun vient avec sa feuille de route en français : « À droite sur Rue
+Emilien Adam de Villiers, dans 60 m », puis la consigne suivante. Les
+carrefours apparaissent en orange sur la carte.
+
+**Le recoupement qui les valide.** La durée calculée de chaque liaison tient
+dans le temps imparti par le roadbook — sur les neuf, avec quatre à
+vingt-sept minutes de marge. Un itinéraire vers un mauvais parc d'assistance
+ne tomberait pas juste neuf fois de suite.
+
+| Liaison | Calculé | Roadbook | Marge |
+|---|---|---|---|
+| Ciné Grand Sud → assistance | 2,0 km / 3 min | 7 min | 4 min |
+| assistance → Montée Panon | 34,2 km / 30 min | 40 min | 10 min |
+| Panon → Tamarins | 3,5 km / 5 min | 27 min | 22 min |
+| Tamarins → regroupement | 37,4 km / 40 min | 65 min | 25 min |
+| regroupement → assistance | 0,3 km | 0 min | même site |
+| Tamarins → Ciné Grand Sud | 35,9 km / 38 min | 65 min | 27 min |
+| assistance → Notre-Dame | 26,3 km / 34 min | 45 min | 11 min |
+| Notre-Dame → regroupement | 21,7 km / 21 min | 45 min | 24 min |
+| Notre-Dame → Ciné Grand Sud | 20,2 km / 19 min | 45 min | 26 min |
+
+**Ce n'est pas le roadbook.** C'est le chemin le plus court sur la carte
+routière, pas l'itinéraire prescrit. Les deux coïncident souvent, pas
+toujours. En cas de désaccord, **le roadbook l'emporte** : il porte les
+fermetures, les sens interdits du jour et les consignes de l'organisateur,
+qu'OpenStreetMap ignore.
+
+**Ciné Grand Sud** ne figure pas sur la carte de l'organisation, mais
+OpenStreetMap le place à 101 m du « Parc fermé » qu'elle porte : c'est le
+même site. Les quatre contrôles qui s'y tiennent — CH0, CH6B, CH6A, CH8A —
+ont donc leur position.
 
 ## Ce qu'elle ne fait pas, et pourquoi
 

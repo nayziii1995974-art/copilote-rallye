@@ -324,14 +324,25 @@
    * de cent mètres, comparer aux sommets seuls donnerait cinquante mètres
    * d'erreur au milieu.
    */
-  function ecartALaTrace(lat, lon, trace) {
+  /** Distances cumulées le long d'une trace, en mètres. */
+  function cumulsTrace(trace) {
+    var cumuls = [0];
+    for (var i = 1; i < (trace || []).length; i++) {
+      cumuls.push(cumuls[i - 1] + haversine(trace[i - 1].lat, trace[i - 1].lon,
+                                            trace[i].lat, trace[i].lon));
+    }
+    return cumuls;
+  }
+
+  function ecartALaTrace(lat, lon, trace, cumuls) {
     if (!trace || trace.length === 0) return null;
     if (trace.length === 1) {
-      return {metres: haversine(lat, lon, trace[0].lat, trace[0].lon), segment: 0};
+      return {metres: haversine(lat, lon, trace[0].lat, trace[0].lon),
+              segment: 0, avancement: 0};
     }
     var o = trace[0];
     var p = versPlan(lat, lon, o.lat, o.lon);
-    var meilleur = Infinity, indice = 0;
+    var meilleur = Infinity, indice = 0, part = 0;
     for (var i = 0; i < trace.length - 1; i++) {
       var a = versPlan(trace[i].lat, trace[i].lon, o.lat, o.lon);
       var b = versPlan(trace[i + 1].lat, trace[i + 1].lon, o.lat, o.lon);
@@ -342,9 +353,15 @@
       t = Math.max(0, Math.min(1, t));
       var dx = p.x - (a.x + t * vx), dy = p.y - (a.y + t * vy);
       var d = Math.sqrt(dx * dx + dy * dy);
-      if (d < meilleur) { meilleur = d; indice = i; }
+      if (d < meilleur) { meilleur = d; indice = i; part = t; }
     }
-    return {metres: meilleur, segment: indice};
+    // L'avancement : combien de mètres de trace sont derrière nous. C'est
+    // lui qui dit quelle consigne vient ensuite, et à quelle distance.
+    var c = cumuls || cumulsTrace(trace);
+    var avancement = c[indice]
+      + part * (c[Math.min(indice + 1, c.length - 1)] - c[indice]);
+    return {metres: meilleur, segment: indice, avancement: avancement,
+            total: c[c.length - 1]};
   }
 
   /**
@@ -422,7 +439,7 @@
     moyenneAu: moyenneAu,
     haversine: haversine,
     cap: cap, nomDuCap: nomDuCap, versPlan: versPlan,
-    ecartALaTrace: ecartALaTrace, cadrer: cadrer,
+    ecartALaTrace: ecartALaTrace, cumulsTrace: cumulsTrace, cadrer: cadrer,
     pasGps: pasGps,
     repereAVenir: repereAVenir,
     FILTRE: FILTRE
