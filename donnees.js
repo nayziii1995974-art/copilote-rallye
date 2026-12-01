@@ -67,6 +67,10 @@
   // Repères du roadbook. Les plots des Tamarins reviennent sur les trois
   // passages, la chicane de Notre-Dame sur les deux.
   var PLOTS_TAMARINS = [0.3, 1.5, 1.7, 2.1, 2.4, 2.5, 3.2, 3.6, 4.9, 5.8, 7.4];
+  // Les kilométrages du roadbook. La carte de l'organisation place la
+  // seconde chicane à 11,68 km, soit 230 m plus loin — l'écart est signalé
+  // dans l'application et l'annonce se déclenche sur la POSITION, pas sur
+  // le compteur : une coordonnée ne dérive pas.
   var CHICANES_NDP = [2.70, 11.45];
 
   var REPERES = [];
@@ -78,15 +82,68 @@
   });
   ["ES7", "ES8"].forEach(function (es) {
     CHICANES_NDP.forEach(function (km, i) {
-      REPERES.push({id: es + "-chicane" + i, es: es, km: km, texte: "Chicane"});
+      var carte = (racine.Parcours && racine.Parcours.chicanes
+                   && racine.Parcours.chicanes[i]) || null;
+      REPERES.push({
+        id: es + "-chicane" + i, es: es, km: km, texte: "Chicane",
+        // Position relevée sur la carte de l'organisation. Quand elle
+        // existe, c'est elle qui déclenche l'annonce : le compteur dérive,
+        // une coordonnée non.
+        lat: carte ? carte.lat : null, lon: carte ? carte.lon : null,
+        kmCarte: carte ? carte.km : null
+      });
     });
   });
 
+  // Quelle ES emprunte quel tracé. Les trois routes sont parcourues
+  // plusieurs fois : Panon trois fois, Tamarins trois fois, Notre-Dame deux.
+  var TRACE_DE_ES = {
+    ES1: "panon", ES3: "panon", ES5: "panon",
+    ES2: "tamarins", ES4: "tamarins", ES6: "tamarins",
+    ES7: "ndp", ES8: "ndp"
+  };
+
+  // Où se trouve chaque contrôle, et avec quelle certitude.
+  //
+  //   sur    : le point porte ce nom dans la carte de l'organisation
+  //   deduit : un seul parc d'assistance et un seul de regroupement
+  //            figurent sur la carte, et le roadbook accorde 0:00 entre la
+  //            sortie du regroupement et l'entrée en assistance — ils sont
+  //            donc au même endroit
+  //   aucun  : la carte ne le donne pas. À relever sur place, bouton
+  //            « Je suis ici » : mieux vaut un point vide qu'un point faux
+  var LIEU_DE_CH = {
+    CH1: ["panon_depart", "sur"], CH3: ["panon_depart", "sur"],
+    CH5: ["panon_depart", "sur"],
+    CH2: ["tamarins_depart", "sur"], CH4: ["tamarins_depart", "sur"],
+    CH6: ["tamarins_depart", "sur"],
+    CH7: ["ndp_depart", "sur"], CH8: ["ndp_depart", "sur"],
+
+    CH0A: ["Parc assistance", "deduit"], CH0B: ["Parc assistance", "deduit"],
+    CH2C: ["Parc assistance", "deduit"], CH2D: ["Parc assistance", "deduit"],
+    CH4C: ["Parc assistance", "deduit"], CH4D: ["Parc assistance", "deduit"],
+    CH6C: ["Parc assistance", "deduit"], CH6D: ["Parc assistance", "deduit"],
+    CH7C: ["Parc assistance", "deduit"], CH7D: ["Parc assistance", "deduit"],
+
+    CH2A: ["Parc regroupement", "deduit"], CH2B: ["Parc regroupement", "deduit"],
+    CH4A: ["Parc regroupement", "deduit"], CH4B: ["Parc regroupement", "deduit"],
+    CH7A: ["Parc regroupement", "deduit"], CH7B: ["Parc regroupement", "deduit"]
+
+    // CH0 et CH6B (départ Ciné Grand Sud), CH6A et CH8A (arrivée d'étape)
+    // ne figurent pas sur la carte. Le « Parc fermé » qu'elle porte est à
+    // 1,4 km du parc d'assistance, alors que le roadbook accorde sept
+    // minutes entre le départ et l'entrée en assistance : ce n'est
+    // probablement pas le même endroit, et deviner enverrait l'équipage
+    // ailleurs. On laisse vide.
+  };
+
   racine.Donnees = {
+    TRACE_DE_ES: TRACE_DE_ES,
+    LIEU_DE_CH: LIEU_DE_CH,
     // Affichée dans Réglages. Sans numéro visible, impossible de savoir si
     // le téléphone tourne sur la version corrigée ou sur celle d'avant :
     // un service worker sert son cache sans rien dire.
-    version: "6",
+    version: "10",
     rallye: "Rallye National BMW-ADA — Rallye Lé Bel",
     dates: "5 et 6 décembre 2026 · La Réunion",
     CH: CH, ES: ES, REPERES: REPERES,

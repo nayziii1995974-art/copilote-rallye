@@ -24,6 +24,14 @@ distance réelle et théorique, temps écoulé, vitesse, et la vitesse à tenir 
 le prochain kilomètre pour effacer l'écart. La moyenne peut changer en cours
 d'ES ; le temps théorique s'intègre alors segment par segment.
 
+**Carte.** Le tracé des trois spéciales, relevé sur la carte My Maps de
+l'organisation, avec votre position dessus et votre écart à la route. Pas de
+fond de rue : il faudrait des tuiles, donc du réseau ou des dizaines de
+mégaoctets, et le roadbook papier reste de toute façon la référence sur une
+liaison. Ce que l'application apporte, c'est ce que le papier ne dit pas —
+êtes-vous encore sur la route repérée, et à quelle distance est le point
+suivant.
+
 **Tripmaster.** Total et partiel au dixième de 10 m, avec étalonnage sur une
 distance connue du roadbook.
 
@@ -31,6 +39,37 @@ distance connue du roadbook.
 pré-remplis. Bandeau rouge, bip et vibration 150 m avant. Un repère annoncé ne
 se répète pas. Un bouton pose un repère au kilomètre courant pendant les
 reconnaissances.
+
+## Ce que la carte de l'organisation apporte — et ce qu'elle ne dit pas
+
+La carte My Maps donne les **trois tracés complets** (1 800 points), les
+départs et arrivées de spéciale, les parcs d'assistance, de regroupement et
+fermé, et les **deux chicanes en coordonnées exactes**.
+
+Le recoupement avec le roadbook est bon, à une exception près :
+
+| | Carte | Roadbook | Écart |
+|---|---|---|---|
+| Montée Panon | 9,44 km | 9,35 km | +92 m |
+| Tamarins | 13,40 km | 13,40 km | +5 m |
+| Notre-Dame | 14,65 km | 14,70 km | −46 m |
+| 1ʳᵉ chicane | 2,69 km | 2,70 km | +10 m |
+| **2ᵉ chicane** | **11,68 km** | **11,45 km** | **+230 m** |
+
+Les 230 mètres de la seconde chicane ne sont pas tranchés : l'annonce se
+déclenche sur la **position**, pas sur le compteur. Une coordonnée ne dérive
+pas, un odomètre si.
+
+**Ce que la carte ne donne pas : les liaisons.** Elle porte les points, pas
+les routes entre eux. L'application sait donc dire « CH2A à 4,2 km, cap
+nord-est » ; elle ne sait pas dire « au stop à droite ». Pour cela, le
+roadbook, et lui seul.
+
+Quatre contrôles n'y figurent pas non plus : **CH0 et CH6B** (départ Ciné
+Grand Sud), **CH6A et CH8A** (arrivée d'étape). Le « Parc fermé » de la carte
+est à 1,4 km du parc d'assistance alors que le roadbook accorde sept minutes
+entre le départ et l'entrée en assistance : ce n'est probablement pas le même
+endroit, et deviner enverrait l'équipage ailleurs. Ces points restent vides.
 
 ## Ce qu'elle ne fait pas, et pourquoi
 

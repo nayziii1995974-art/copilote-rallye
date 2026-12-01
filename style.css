@@ -189,7 +189,7 @@ tr.suivant td:first-child { box-shadow: inset 3px 0 0 var(--bleu); }
 
 .onglets {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: #0d1116; border-top: 1px solid var(--trait);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -246,3 +246,20 @@ tr.suivant td:first-child { box-shadow: inset 3px 0 0 var(--bleu); }
 }
 .pave-choix button.sel { border-color: var(--bleu); background: #11202c;
                          color: var(--bleu); }
+
+
+/* ------------------------------------------------------------- carte
+ *
+ * Pas de fond de rue : il faudrait des tuiles, donc du réseau ou des
+ * dizaines de mégaoctets, et le roadbook papier reste de toute façon la
+ * référence sur une liaison. Ce qui est dessiné est le tracé relevé par
+ * l'organisation, et votre position dessus. C'est la question à laquelle
+ * le papier ne répond pas.
+ */
+#toile-carte {
+  display: block; width: 100%; aspect-ratio: 1;
+  background: #0d1217; border: 1px solid var(--trait);
+  border-radius: var(--r);
+}
+.onglets button { font-size: 9.5px; }
+@media (min-width: 420px) { .onglets button { font-size: 10.5px; } }

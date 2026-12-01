@@ -273,6 +273,119 @@
     return {metres: m, retenu: true, raison: ""};
   }
 
+  /* ------------------------------------------------------- navigation
+   *
+   * Pas de fond de carte : il faudrait des tuiles, donc du réseau ou des
+   * dizaines de mégaoctets, et sur une liaison le roadbook papier reste la
+   * référence. Ce que l'application apporte, c'est ce que le papier ne dit
+   * pas : où vous êtes par rapport au point suivant, et si vous êtes encore
+   * sur la trace relevée en reconnaissance.
+   */
+
+  /** Cap vers un point, en degrés depuis le nord. */
+  function cap(lat1, lon1, lat2, lon2) {
+    var r = Math.PI / 180;
+    var dLon = (lon2 - lon1) * r;
+    var y = Math.sin(dLon) * Math.cos(lat2 * r);
+    var x = Math.cos(lat1 * r) * Math.sin(lat2 * r)
+          - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos(dLon);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+
+  var ROSE_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                 "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"];
+
+  function nomDuCap(degres) {
+    return ROSE_16[Math.round(((degres % 360) + 360) % 360 / 22.5) % 16];
+  }
+
+  /**
+   * Repère plan local, en mètres, autour d'une origine.
+   *
+   * Sur quelques kilomètres, traiter la Terre comme un plan coûte moins
+   * d'un mètre d'erreur, et évite une trigonométrie sphérique à chaque
+   * point d'une trace de dix mille positions.
+   */
+  function versPlan(lat, lon, latOrigine, lonOrigine) {
+    var r = Math.PI / 180;
+    return {
+      x: (lon - lonOrigine) * 111320 * Math.cos(latOrigine * r),
+      y: (lat - latOrigine) * 110540
+    };
+  }
+
+  /**
+   * La distance d'un point à une trace, en mètres, et l'indice du segment
+   * le plus proche.
+   *
+   * Sert à répondre à la seule question qui compte sur une liaison :
+   * « sommes-nous encore sur la route repérée ? ». On projette sur chaque
+   * segment plutôt que de comparer aux sommets : entre deux points espacés
+   * de cent mètres, comparer aux sommets seuls donnerait cinquante mètres
+   * d'erreur au milieu.
+   */
+  function ecartALaTrace(lat, lon, trace) {
+    if (!trace || trace.length === 0) return null;
+    if (trace.length === 1) {
+      return {metres: haversine(lat, lon, trace[0].lat, trace[0].lon), segment: 0};
+    }
+    var o = trace[0];
+    var p = versPlan(lat, lon, o.lat, o.lon);
+    var meilleur = Infinity, indice = 0;
+    for (var i = 0; i < trace.length - 1; i++) {
+      var a = versPlan(trace[i].lat, trace[i].lon, o.lat, o.lon);
+      var b = versPlan(trace[i + 1].lat, trace[i + 1].lon, o.lat, o.lon);
+      var vx = b.x - a.x, vy = b.y - a.y;
+      var longueur2 = vx * vx + vy * vy;
+      var t = longueur2 === 0 ? 0
+        : ((p.x - a.x) * vx + (p.y - a.y) * vy) / longueur2;
+      t = Math.max(0, Math.min(1, t));
+      var dx = p.x - (a.x + t * vx), dy = p.y - (a.y + t * vy);
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d < meilleur) { meilleur = d; indice = i; }
+    }
+    return {metres: meilleur, segment: indice};
+  }
+
+  /**
+   * De quoi dessiner une trace sur une toile : l'échelle et le décalage.
+   *
+   * Les longitudes sont resserrées par le cosinus de la latitude, faute de
+   * quoi une trace nord-sud paraîtrait deux fois trop large à La Réunion.
+   */
+  function cadrer(points, largeur, hauteur, marge) {
+    marge = marge === undefined ? 24 : marge;
+    var valides = (points || []).filter(function (p) {
+      return p && isFinite(p.lat) && isFinite(p.lon);
+    });
+    if (!valides.length) return null;
+
+    var latMin = Infinity, latMax = -Infinity, lonMin = Infinity, lonMax = -Infinity;
+    valides.forEach(function (p) {
+      latMin = Math.min(latMin, p.lat); latMax = Math.max(latMax, p.lat);
+      lonMin = Math.min(lonMin, p.lon); lonMax = Math.max(lonMax, p.lon);
+    });
+    var latCentre = (latMin + latMax) / 2;
+    var k = Math.cos(latCentre * Math.PI / 180);
+    var largeurGeo = Math.max((lonMax - lonMin) * k, 1e-6);
+    var hauteurGeo = Math.max(latMax - latMin, 1e-6);
+    var echelle = Math.min((largeur - 2 * marge) / largeurGeo,
+                           (hauteur - 2 * marge) / hauteurGeo);
+
+    return {
+      versToile: function (lat, lon) {
+        return {
+          x: largeur / 2 + ((lon - (lonMin + lonMax) / 2) * k) * echelle,
+          // L'axe des y d'une toile descend ; les latitudes montent.
+          y: hauteur / 2 - (lat - latCentre) * echelle
+        };
+      },
+      echelle: echelle, latCentre: latCentre,
+      // Mètres représentés par un pixel, pour dessiner une échelle honnête.
+      metresParPixel: 110540 / echelle
+    };
+  }
+
   /* ------------------------------------------------------------ repères */
 
   /**
@@ -308,6 +421,8 @@
     vitesseConseillee: vitesseConseillee,
     moyenneAu: moyenneAu,
     haversine: haversine,
+    cap: cap, nomDuCap: nomDuCap, versPlan: versPlan,
+    ecartALaTrace: ecartALaTrace, cadrer: cadrer,
     pasGps: pasGps,
     repereAVenir: repereAVenir,
     FILTRE: FILTRE

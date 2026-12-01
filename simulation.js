@@ -12,7 +12,9 @@
 (function () {
   "use strict";
 
-  var lat = -21.1, lon = 55.4;
+  // Départ de la Montée Panon, pour que la carte et l'écart à la trace
+  // aient un sens pendant la répétition.
+  var lat = -21.122277, lon = 55.268291;
   var parcouruM = 0, vitesseKmh = 50, roule = false, t = Date.now();
   var rappel = null;
 

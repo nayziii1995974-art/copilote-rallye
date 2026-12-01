@@ -9,18 +9,37 @@
  * ouvert l'application garderait l'ancienne, et la correction publiée la
  * veille du rallye ne lui parviendrait jamais.
  */
-var VERSION = "copilote-v6";
+var VERSION = "copilote-v10";
 var FICHIERS = [
   "./", "./index.html", "./style.css",
-  "./calculs.js", "./donnees.js", "./app.js", "./simulation.js",
+  "./calculs.js", "./parcours.js", "./donnees.js", "./app.js", "./simulation.js",
   "./manifest.json", "./icone-192.png", "./icone-512.png"
 ];
 
+/* L'installation force le réseau, fichier par fichier.
+ *
+ * `cache.addAll()` passe par le cache HTTP du navigateur. Celui-ci peut
+ * détenir une copie d'il y a quelques minutes et la servir : la nouvelle
+ * version du service worker s'installe alors avec les ANCIENS fichiers,
+ * sans que rien ne le signale. C'est arrivé pendant la mise au point, et
+ * ce serait bien pire la veille du rallye — une correction publiée, un
+ * numéro de version qui change, et le téléphone qui garde l'ancien code.
+ *
+ * `cache: "reload"` impose un aller au réseau pour chaque fichier.
+ */
 self.addEventListener("install", function (e) {
   e.waitUntil(
-    caches.open(VERSION)
-      .then(function (c) { return c.addAll(FICHIERS); })
-      .then(function () { return self.skipWaiting(); })
+    caches.open(VERSION).then(function (c) {
+      return Promise.all(FICHIERS.map(function (chemin) {
+        return fetch(new Request(chemin, {cache: "reload"}))
+          .then(function (reponse) {
+            if (!reponse || !reponse.ok) {
+              throw new Error("téléchargement refusé : " + chemin);
+            }
+            return c.put(chemin, reponse);
+          });
+      }));
+    }).then(function () { return self.skipWaiting(); })
   );
 });
 

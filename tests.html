@@ -18,6 +18,7 @@
 <p class="sous">Les fonctions qui décident d'une pénalité. Rien ici ne touche au DOM ni au GPS.</p>
 <div id="bilan" class="bilan">…</div><div id="sortie"></div>
 <script src="calculs.js"></script>
+<script src="parcours.js"></script>
 <script>
 var C = Calculs, passes = 0, echoues = 0, sortie = document.getElementById("sortie");
 
@@ -344,6 +345,65 @@ for (var i = 1; i < ecrits.length; i++) {
   ecartMax = Math.max(ecartMax, ecrits[i] - ecrits[i - 1]);
 }
 vrai("jamais plus de 3,2 s sans écriture", ecartMax <= 3200);
+
+/* --------------------------------------------------- navigation */
+groupe("Cap et distance");
+verifie("plein nord", Math.round(C.cap(-21.1, 55.4, -21.0, 55.4)), 0);
+verifie("plein sud", Math.round(C.cap(-21.0, 55.4, -21.1, 55.4)), 180);
+verifie("plein est", Math.round(C.cap(-21.1, 55.4, -21.1, 55.5)), 90);
+verifie("plein ouest", Math.round(C.cap(-21.1, 55.5, -21.1, 55.4)), 270);
+verifie("le nom du cap", C.nomDuCap(0), "N");
+verifie("et à 45°", C.nomDuCap(45), "NE");
+verifie("et à 200°", C.nomDuCap(200), "SSO");
+verifie("un cap négatif se ramène", C.nomDuCap(-90), "O");
+
+groupe("Écart à la trace");
+// Une trace droite est-ouest sur 1 km, à la latitude de La Réunion.
+var trace = [];
+for (var i = 0; i <= 10; i++) {
+  trace.push({lat: -21.1, lon: 55.4 + i * 0.001});
+}
+verifie("sur la trace : écart nul",
+        C.ecartALaTrace(-21.1, 55.405, trace).metres, 0, 1);
+// 0,001 degré de latitude ≈ 110,5 m
+verifie("110 m au nord de la trace",
+        C.ecartALaTrace(-21.099, 55.405, trace).metres, 110.5, 2);
+// Le point qui distingue une vraie projection d'une comparaison aux sommets :
+// pile entre deux points de la trace, l'écart doit rester nul.
+var traceLache = [{lat: -21.1, lon: 55.4}, {lat: -21.1, lon: 55.402}];
+verifie("au milieu d'un long segment, l'écart reste nul",
+        C.ecartALaTrace(-21.1, 55.401, traceLache).metres, 0, 1);
+vrai("une trace vide ne donne pas de réponse", C.ecartALaTrace(-21.1, 55.4, []) === null);
+verifie("une trace d'un seul point se compare à lui",
+        C.ecartALaTrace(-21.1, 55.401, [{lat:-21.1, lon:55.4}]).metres, 103.8, 3);
+
+groupe("Cadrage de la trace");
+// Une trace en diagonale : elle s'étend dans les deux sens, comme une vraie.
+var diagonale = [];
+for (var j = 0; j <= 10; j++) {
+  diagonale.push({lat: -21.10 + j * 0.001, lon: 55.40 + j * 0.001});
+}
+var cadre = C.cadrer(diagonale, 400, 400, 20);
+vrai("un cadrage est produit", cadre !== null);
+var ouest = cadre.versToile(-21.10, 55.40);
+var est = cadre.versToile(-21.09, 55.41);
+vrai("l'est est à droite de l'ouest", est.x > ouest.x);
+vrai("le nord est au-dessus du sud", est.y < ouest.y);
+// Tous les points de la trace doivent tomber dans la toile, marge comprise.
+var dehors = diagonale.filter(function (p) {
+  var q = cadre.versToile(p.lat, p.lon);
+  return q.x < 0 || q.x > 400 || q.y < 0 || q.y > 400;
+});
+verifie("toute la trace tient dans la toile", dehors.length, 0);
+vrai("et l'échelle est honnête", cadre.metresParPixel > 0
+     && isFinite(cadre.metresParPixel));
+vrai("sans point, pas de cadrage", C.cadrer([], 400, 400) === null);
+vrai("les points aberrants sont ignorés",
+     C.cadrer([{lat: NaN, lon: 55.4}, {lat: -21.1, lon: 55.4}], 400, 400) !== null);
+// Une trace strictement nord-sud ne doit pas faire diverger l'échelle.
+var verticale = [{lat: -21.10, lon: 55.4}, {lat: -21.08, lon: 55.4}];
+vrai("une trace verticale se cadre quand même",
+     isFinite(C.cadrer(verticale, 400, 400).echelle));
 
 /* ------------------------------------------------------------- bilan */
 var b = document.getElementById("bilan");

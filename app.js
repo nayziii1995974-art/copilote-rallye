@@ -225,6 +225,7 @@
   /* ============================================================= GPS */
 
   var dernierPoint = null, vitesseKmh = 0, precisionM = null, gpsActif = false;
+  var positionCourante = null, capCourant = null;
   var dernierRejet = "";
 
   function demarrerGps() {
@@ -247,6 +248,10 @@
     };
     precisionM = point.accuracy;
     gpsActif = true;
+    if (dernierPoint && point.lat !== dernierPoint.lat) {
+      capCourant = C.cap(dernierPoint.lat, dernierPoint.lon, point.lat, point.lon);
+    }
+    positionCourante = {lat: point.lat, lon: point.lon};
 
     var pas = C.pasGps(dernierPoint, point);
 
@@ -377,17 +382,18 @@
   /* ======================================================== onglets */
 
   var pageCourante = "horaire";
-  var titres = {horaire: "Horaire", es: "Régularité", trip: "Tripmaster",
-                reperes: "Repères", reglages: "Réglages"};
+  var titres = {horaire: "Horaire", es: "Régularité", carte: "Carte",
+                trip: "Tripmaster", reperes: "Repères", reglages: "Réglages"};
 
   function allerA(page) {
     pageCourante = page;
-    ["horaire", "es", "trip", "reperes", "reglages"].forEach(function (p) {
+    ["horaire", "es", "carte", "trip", "reperes", "reglages"].forEach(function (p) {
       $("page-" + p).classList.toggle("visible", p === page);
     });
     Array.prototype.forEach.call(document.querySelectorAll(".onglets button"),
       function (b) { b.classList.toggle("actif", b.dataset.page === page); });
     $("titre-page").textContent = titres[page];
+    if (page === "carte") remplirChoixTrace();
     if (page === "reperes") dessinerReperes();
     if (page === "horaire") dessinerHoraire();
     rendre();
@@ -818,6 +824,231 @@
     surveillerReperes(d);
   }
 
+  /* ================================================== onglet : carte
+   *
+   * Pas de fond de rue. Une carte routière hors-ligne demanderait des
+   * tuiles — du réseau, ou des dizaines de mégaoctets — et sur une liaison
+   * le roadbook papier reste de toute façon la référence : c'est lui qui
+   * donne les intersections, les priorités et les pièges.
+   *
+   * Ce que l'application apporte, c'est ce que le papier ne dit pas : où
+   * vous êtes sur le tracé relevé par l'organisation, et de combien vous
+   * vous en écartez. Sur une spéciale reconnue, c'est la seule question
+   * qui reste.
+   */
+
+  var P = (typeof Parcours !== "undefined") ? Parcours : {traces: {}, lieux: {}};
+
+  function traceDe(esId) {
+    var k = D.TRACE_DE_ES[esId];
+    var brut = k && P.traces ? P.traces[k] : null;
+    if (!brut) return null;
+    return brut.map(function (c) { return {lat: c[0], lon: c[1]}; });
+  }
+
+  function lieuDeCh(chId) {
+    var m = D.LIEU_DE_CH[chId];
+    if (!m) return null;
+    var l = P.lieux ? P.lieux[m[0]] : null;
+    if (!l) return null;
+    return {lat: l.lat, lon: l.lon, certitude: m[1], cle: m[0]};
+  }
+
+  function remplirChoixTrace() {
+    var sel = $("choix-trace");
+    if (sel.options.length) return;
+    [["auto", "Suivre : ES en cours, sinon prochain CH"]]
+      .concat(D.ES.map(function (e) { return [e.id, e.id + " · " + e.nom]; }))
+      .forEach(function (o) {
+        var opt = document.createElement("option");
+        opt.value = o[0]; opt.textContent = o[1];
+        sel.appendChild(opt);
+      });
+    sel.addEventListener("change", rendre);
+  }
+
+  function esAffichee() {
+    var choix = $("choix-trace").value || "auto";
+    if (choix !== "auto") return choix;
+    if (etat.course) return etat.course.es;
+    var p = prochainCh();
+    // Sur une liaison, on montre la spéciale vers laquelle on roule.
+    if (p) {
+      var cible = /^CH(\d)/.exec(p.ch.id);
+      var versES = {CH1: "ES1", CH2: "ES2", CH3: "ES3", CH4: "ES4",
+                    CH5: "ES5", CH6: "ES6", CH7: "ES7", CH8: "ES8"};
+      if (versES[p.ch.id]) return versES[p.ch.id];
+    }
+    return etat.esChoisie || "ES1";
+  }
+
+  function dessinerCarte() {
+    var toile = $("toile-carte"), ctx = toile.getContext("2d");
+    var L = toile.width, H = toile.height;
+    ctx.clearRect(0, 0, L, H);
+    ctx.fillStyle = "#0d1217"; ctx.fillRect(0, 0, L, H);
+
+    var esId = esAffichee();
+    var trace = traceDe(esId);
+    // On ne cadre sur la position que si elle est près du tracé. Sinon —
+    // au parc d'assistance, à dix kilomètres — le tracé se réduirait à un
+    // gribouillis dans un coin, et la carte ne servirait plus à rien.
+    var aCadrer = (trace || []).slice();
+    var loin = null;
+    if (positionCourante) {
+      var e = trace ? C.ecartALaTrace(positionCourante.lat, positionCourante.lon,
+                                      trace) : null;
+      if (!e || e.metres < 3000) aCadrer.push(positionCourante);
+      else loin = e.metres;
+    }
+    var cadre = C.cadrer(aCadrer, L, H, 46);
+    if (!cadre) {
+      ctx.fillStyle = "#5d6675";
+      ctx.font = "26px -apple-system, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Aucun tracé pour cette ES", L / 2, H / 2);
+      $("carte-echelle").textContent = "";
+      return;
+    }
+
+    // Le tracé.
+    if (trace && trace.length > 1) {
+      ctx.strokeStyle = "#4aa8ff"; ctx.lineWidth = 7;
+      ctx.lineJoin = "round"; ctx.lineCap = "round";
+      ctx.beginPath();
+      trace.forEach(function (p, i) {
+        var q = cadre.versToile(p.lat, p.lon);
+        if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+      });
+      ctx.stroke();
+
+      marque(ctx, cadre, trace[0], "#28d17c", "D");
+      marque(ctx, cadre, trace[trace.length - 1], "#ff5545", "A");
+    }
+
+    // Les repères de cette ES qui portent une position.
+    reperesDe(esId).forEach(function (r) {
+      if (r.lat === null || r.lat === undefined) return;
+      marque(ctx, cadre, r, "#f0a32a", "!");
+    });
+
+    // Nous — seulement si nous sommes dans le cadre.
+    if (positionCourante && !loin) {
+      var q = cadre.versToile(positionCourante.lat, positionCourante.lon);
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      if (capCourant !== null) ctx.rotate(capCourant * Math.PI / 180);
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(0, -20); ctx.lineTo(13, 16); ctx.lineTo(0, 9);
+      ctx.lineTo(-13, 16); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(q.x, q.y, 26, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // Une échelle, sinon le dessin ne dit pas de quelle taille est la chose.
+    var cible = 500;
+    var pixels = cible / cadre.metresParPixel;
+    while (pixels > L * 0.42) { cible /= 2; pixels = cible / cadre.metresParPixel; }
+    while (pixels < L * 0.12) { cible *= 2; pixels = cible / cadre.metresParPixel; }
+    ctx.strokeStyle = "#8d97a5"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(22, H - 24); ctx.lineTo(22 + pixels, H - 24);
+    ctx.moveTo(22, H - 32); ctx.lineTo(22, H - 16);
+    ctx.moveTo(22 + pixels, H - 32); ctx.lineTo(22 + pixels, H - 16);
+    ctx.stroke();
+    $("carte-echelle").textContent = (cible >= 1000
+      ? nb(cible / 1000, 1) + " km" : Math.round(cible) + " m")
+      + (loin ? " · vous êtes à " + nb(loin / 1000) + " km du tracé"
+              : " · tracé relevé par l'organisation, sans fond de carte");
+
+    return {cadre: cadre, trace: trace, esId: esId, loin: loin};
+  }
+
+  function marque(ctx, cadre, point, couleur, lettre) {
+    var q = cadre.versToile(point.lat, point.lon);
+    ctx.fillStyle = couleur;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#0a0c0f";
+    ctx.font = "700 16px -apple-system, system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(lettre, q.x, q.y + 1);
+  }
+
+  function rendreCarte() {
+    var vue = dessinerCarte();
+    var esId = vue ? vue.esId : esAffichee();
+
+    // --- cap vers le prochain point
+    var p = prochainCh();
+    var cible = null, nom = "—", reserve = "";
+    if (etat.course) {
+      var tr = traceDe(etat.course.es);
+      if (tr) { cible = tr[tr.length - 1]; nom = "Arrivée " + etat.course.es; }
+    } else if (p) {
+      var l = lieuDeCh(p.ch.id);
+      nom = p.ch.id + " · " + p.ch.nom;
+      if (l) {
+        cible = l;
+        reserve = l.certitude === "sur"
+          ? "Position donnée par la carte de l'organisation."
+          : "Position déduite : la carte ne porte qu'un parc d'assistance et "
+            + "un parc de regroupement, et le roadbook accorde 0:00 entre les "
+            + "deux. À vérifier sur place.";
+      } else {
+        reserve = "La carte de l'organisation ne donne pas ce point. "
+                + "Fiez-vous au roadbook — c'est lui qui porte l'itinéraire.";
+      }
+    }
+    $("cap-nom").textContent = nom;
+    if (cible && positionCourante) {
+      var d = C.haversine(positionCourante.lat, positionCourante.lon,
+                          cible.lat, cible.lon);
+      var azimut = C.cap(positionCourante.lat, positionCourante.lon,
+                         cible.lat, cible.lon);
+      $("cap-detail").textContent =
+        (d >= 1000 ? nb(d / 1000) + " km" : Math.round(d) + " m")
+        + " à vol d'oiseau · cap " + C.nomDuCap(azimut)
+        + " (" + Math.round(azimut) + "°)";
+      // La flèche pointe dans le repère de la voiture quand on connaît son
+      // cap : sans cela elle indiquerait le nord de la carte, ce qui oblige
+      // à une conversion mentale dont personne n'a le temps.
+      var relatif = capCourant === null ? azimut : azimut - capCourant;
+      $("fleche-cap").style.transform = "rotate(" + relatif + "deg)";
+      $("fleche-cap").style.color = "var(--bleu)";
+    } else {
+      $("cap-detail").textContent = positionCourante
+        ? "Point inconnu de la carte" : "En attente de la position…";
+      $("fleche-cap").style.color = "var(--faible)";
+    }
+    $("cap-reserve").textContent = reserve;
+
+    // --- écart à la trace et avancement
+    var trace = vue ? vue.trace : null;
+    if (trace && positionCourante) {
+      var e = C.ecartALaTrace(positionCourante.lat, positionCourante.lon, trace);
+      var m = Math.round(e.metres);
+      var couleur = m <= 30 ? "var(--vert)" : (m <= 150 ? "var(--ambre)" : "var(--rouge)");
+      $("carte-ecart").innerHTML = "<span style='color:" + couleur + "'>"
+        + (m >= 1000 ? nb(m / 1000) + "<small> km</small>"
+                     : m + "<small> m</small>") + "</span>";
+      $("carte-avance").innerHTML =
+        Math.round(e.segment / Math.max(1, trace.length - 1) * 100)
+        + "<small> %</small>";
+    } else {
+      $("carte-ecart").textContent = "—";
+      $("carte-avance").textContent = "—";
+    }
+
+    var l = P.longueurs ? P.longueurs[D.TRACE_DE_ES[esId]] : null;
+    $("carte-source").innerHTML = "<b>D'où vient ce tracé</b>"
+      + "Carte My Maps de l'organisation, relevée le 1ᵉʳ décembre 2026"
+      + (l ? ". Longueur mesurée : " + nb(l, 2) + " km." : ".")
+      + " Les routes de liaison n'y figurent pas : seul le roadbook donne "
+      + "l'itinéraire entre deux contrôles.";
+  }
+
   /* ============================================== onglet 3 : tripmaster */
 
   $("b-raz-partiel").addEventListener("click", function () {
@@ -1039,7 +1270,14 @@
     // Le service worker sert son cache tant que sa version ne change pas.
     // Ce bouton le vide et recharge : c'est l'issue quand une correction
     // publiée la veille n'arrive pas sur le téléphone.
-    var fini = function () { location.reload(true); };
+    // `location.reload()` peut resservir le document depuis le cache HTTP du
+    // navigateur, qui est EN DEHORS du service worker : on vide tout, on
+    // recharge, et on retombe sur l'ancienne page. Une adresse neuve force
+    // le réseau. Le service worker ignore la partie après « ? », donc les
+    // ouvertures suivantes retrouvent le même cache.
+    var fini = function () {
+      location.replace(location.pathname + "?maj=" + Date.now());
+    };
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.getRegistrations().then(function (rs) {
         return Promise.all(rs.map(function (r) { return r.unregister(); }));
@@ -1066,6 +1304,7 @@
     }
     if (pageCourante === "horaire") rendreProchain();
     else if (pageCourante === "es") rendreEs();
+    else if (pageCourante === "carte") rendreCarte();
     else if (pageCourante === "trip") rendreTrip();
     else if (pageCourante === "reperes") {
       $("repere-km-actuel").textContent = nb(etat.course ? distanceEs() : 0);
@@ -1093,6 +1332,7 @@
   /* ========================================================= démarrage */
 
   remplirChoixEs();
+  remplirChoixTrace();
   chargerMoyennes();
   dessinerHoraire();
   dessinerHistorique();

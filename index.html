@@ -148,6 +148,38 @@
   <div class="carte serre"><table><tbody id="table-historique"></tbody></table></div>
 </section>
 
+<!-- ========================================================== CARTE -->
+<section class="page" id="page-carte">
+  <div class="carte" style="padding:10px 12px;margin-bottom:10px">
+    <select id="choix-trace" style="min-height:46px;font-size:16px"></select>
+  </div>
+
+  <canvas id="toile-carte" width="760" height="760"></canvas>
+  <p class="note" id="carte-echelle" style="text-align:center;margin:6px 0 12px"></p>
+
+  <div class="carte" id="bloc-cap">
+    <span class="etiq">Prochain point</span>
+    <div style="display:flex;align-items:center;gap:16px;margin-top:8px">
+      <div id="fleche-cap" style="font-size:52px;line-height:1;
+           transition:transform .3s">↑</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:17px;font-weight:700" id="cap-nom">—</div>
+        <div class="note" style="margin:3px 0 0" id="cap-detail">—</div>
+      </div>
+    </div>
+    <p class="note" id="cap-reserve" style="margin:10px 0 0"></p>
+  </div>
+
+  <div class="deux">
+    <div class="case"><span class="etiq">Écart à la trace</span>
+      <span class="n" id="carte-ecart">—</span></div>
+    <div class="case"><span class="etiq">Avancement</span>
+      <span class="n" id="carte-avance">—</span></div>
+  </div>
+
+  <div class="avis info" id="carte-source"></div>
+</section>
+
 <!-- ===================================================== 3. TRIPMASTER -->
 <section class="page" id="page-trip">
   <div class="carte">
@@ -269,6 +301,11 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
          stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-7 4 4"/></svg>
     Régularité</button>
+  <button data-page="carte">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+         stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2l6-2.7 7 3 6-2.7v14l-6 2.7-7-3-6 2.7z"/>
+    <path d="M8.5 3.5v14M15.5 6.5v14"/></svg>
+    Carte</button>
   <button data-page="trip">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
          stroke-linecap="round"><rect x="2.5" y="7.5" width="19" height="9" rx="2.2"/>
@@ -287,6 +324,7 @@
 </nav>
 
 <script src="calculs.js"></script>
+<script src="parcours.js"></script>
 <script src="donnees.js"></script>
 <!-- Mode répétition : seulement si l'adresse porte « ?simulation ». Le
      document.write garantit que le faux GPS est en place avant app.js, ce
