@@ -203,7 +203,8 @@ rsync -az --exclude .git ./ vps:~/projets/copilote-rallye/
 ssh vps 'PUBLIE=1 bash ~/projets/copilote-rallye/deploy/servir.sh'
 ```
 
-L'application est alors sur `https://quentin.srv1401324.hstgr.cloud`.
+L'application est alors sur l'adresse publique du serveur — celle du
+fichier `~/.ssh/config`, qui n'a pas sa place dans un dépôt public.
 
 **Le mot de passe du proxy, et comment il a été neutralisé.**
 
